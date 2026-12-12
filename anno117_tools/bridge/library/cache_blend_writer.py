@@ -25,6 +25,7 @@ from ..mapping.build_context import SubFileProvider
 from ..services.import_service import ImportService
 from ..services.project_service import ProjectService
 from .library_linker import cache_blend_path
+from .shared_textures import share_images
 
 if TYPE_CHECKING:
     from bpy.types import Collection, Context, Object, Scene
@@ -128,12 +129,14 @@ def write_cache_blend(
     sub_files: SubFileProvider | None = None,
     tags: Sequence[str] | None = None,
     project: ProjectService | None = None,
+    textures: Path | None = None,
 ) -> CacheResult:
     """Import ``data_path`` (graphics only) and save it as ``out_path``; raises on failure.
 
     The .blend holds one collection ``ANNO_<stem>`` marked as asset (catalog, tags, 128 px preview). FILE parts
     become instances of ``sub_files`` collections (None: placeholders). Everything created is removed from the
     running session again, so a worker can call this for many entries. Never writes into the game folder.
+    ``textures``: folder of the shared texture blends (``shared_textures``); None keeps every image in the entry.
     """
     started = time.perf_counter()
     context = bpy.context
@@ -152,6 +155,8 @@ def write_cache_blend(
         issues.extend(_link_sub_files(collection, sub_files, data_path))
         _strip_preview_state(collection)
         _mark_asset(collection, data_path, tag_tuple)
+        if textures is not None:
+            share_images((i for i in bpy.data.images if i.as_pointer() not in before["images"]), textures)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         if previews:
             preview = out_path.with_suffix(".png")
@@ -190,7 +195,9 @@ def _remove_new(before: dict[str, set[int]]) -> None:
         i
         for name in _ID_TYPES
         for i in getattr(bpy.data, name)
-        if i.as_pointer() not in before[name] and not i.name.startswith(_KEEP_PREFIXES)
+        if i.as_pointer() not in before[name]
+        and not i.name.startswith(_KEEP_PREFIXES)
+        and not (name == "images" and i.library is not None)  # shared textures: linked once per worker
     ]
     try:
         bpy.data.batch_remove(fresh)

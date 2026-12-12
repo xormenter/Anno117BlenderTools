@@ -65,6 +65,7 @@ def run_job(job_file: Path, started: float) -> int:
     fs = fs_module.LayeredFileSystem([vfs_module.DirectorySource(game_dir, "game")])
     project = writer.make_project(settings, fs)
     provider = provider_module.CacheSubFileProvider(cache_root)
+    textures = importlib.import_module(f"{package}.bridge.library.shared_textures").texture_root(cache_root)
     result_path = Path(job["result_path"])
     results: list[dict[str, Any]] = []
     startup = time.perf_counter() - started
@@ -83,6 +84,7 @@ def run_job(job_file: Path, started: float) -> int:
                 previews=bool(job.get("previews", True)),
                 sub_files=provider,
                 project=project,
+                textures=textures,
             )
             record.update(
                 ok=True,
