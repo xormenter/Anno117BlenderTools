@@ -36,6 +36,11 @@ OTHER_COLOR = (0.4, 0.7, 1.0)
 _NAME = "dummy_orientation"
 
 Point = tuple[float, float, float]
+# (cos, sin) of the ring's corners, from step 1 round to the start again
+_RING = tuple(
+    (math.cos(2.0 * math.pi * step / RING_SEGMENTS), math.sin(2.0 * math.pi * step / RING_SEGMENTS))
+    for step in range(1, RING_SEGMENTS + 1)
+)
 
 
 def marker_segments(origin: Point, front: Point, up: Point, length: float = ARROW_LENGTH) -> list[Point]:
@@ -51,9 +56,9 @@ def marker_segments(origin: Point, front: Point, up: Point, length: float = ARRO
     pairs: list[Vector] = [o, tip, tip, back + side * wing, tip, back - side * wing]
     pairs += [o, o + u * UP_LENGTH]
     previous = o + f * RING_RADIUS
-    for step in range(1, RING_SEGMENTS + 1):
-        angle = 2.0 * math.pi * step / RING_SEGMENTS
-        current = o + f * (math.cos(angle) * RING_RADIUS) + side * (math.sin(angle) * RING_RADIUS)
+    ring_f, ring_side = f * RING_RADIUS, side * RING_RADIUS
+    for cos, sin in _RING:
+        current = o + ring_f * cos + ring_side * sin
         pairs += [previous, current]
         previous = current
     return [(p.x, p.y, p.z) for p in pairs]
@@ -88,20 +93,45 @@ def draw_markers() -> None:
         from gpu_extras.batch import batch_for_shader
 
         active = context.active_object
-        shader = gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR")
+        # every marker in one batch with per-vertex colours (a batch and draw call per dummy cost the forum's ~250
+        # dummies ~24 ms per redraw); the lines of a dummy are kept until it moves, the batch until any changes
+        cache = get_session().dummy_markers
+        lines: dict[int, Any] = cache.setdefault("lines", {})
+        used: list[tuple[int, Any]] = []
+        for obj in context.visible_objects:
+            if str(obj.anno.kind) != kinds.DUMMY:
+                continue
+            key = (tuple(map(tuple, obj.matrix_world)), obj == active, mode_color(obj))
+            pointer = obj.as_pointer()
+            known = lines.get(pointer)
+            if known is None or known[0] != key:
+                origin, front, up = dummy_frame(obj)
+                known = lines[pointer] = (key, marker_segments(origin, front, up))
+            used.append((pointer, key))
+        if not used:
+            return
+        signature = tuple(used)
+        shader = gpu.shader.from_builtin("POLYLINE_FLAT_COLOR")
+        batch = cache.get("batch") if cache.get("signature") == signature else None
+        if batch is None:
+            positions: list[Point] = []
+            colors: list[tuple[float, float, float, float]] = []
+            for pointer, (_matrix, is_active, rgb) in used:
+                segments = lines[pointer][1]
+                positions += segments
+                colors += [(*rgb, ACTIVE_ALPHA if is_active else IDLE_ALPHA)] * len(segments)
+            batch = batch_for_shader(shader, "LINES", {"pos": positions, "color": colors})
+            cache["batch"], cache["signature"] = batch, signature
+            if len(lines) > 4 * len(used):  # forget dummies that are gone
+                keep = {pointer for pointer, _key in used}
+                for pointer in [p for p in lines if p not in keep]:
+                    del lines[pointer]
         gpu.state.blend_set("ALPHA")
         gpu.state.depth_test_set("LESS_EQUAL")
         shader.bind()
         shader.uniform_float("viewportSize", gpu.state.viewport_get()[2:])
         shader.uniform_float("lineWidth", LINE_WIDTH)
-        for obj in context.visible_objects:
-            if str(obj.anno.kind) != kinds.DUMMY:
-                continue
-            origin, front, up = dummy_frame(obj)
-            batch = batch_for_shader(shader, "LINES", {"pos": marker_segments(origin, front, up)})
-            alpha = ACTIVE_ALPHA if obj == active else IDLE_ALPHA
-            shader.uniform_float("color", (*mode_color(obj), alpha))
-            batch.draw(shader)
+        batch.draw(shader)
         gpu.state.blend_set("NONE")
     except Exception:
         log.exception("dummy orientation overlay draw failed")

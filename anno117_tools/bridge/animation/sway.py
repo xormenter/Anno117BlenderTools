@@ -38,8 +38,19 @@ _MIRROR = -1.0  # swapping two axes mirrors the space, so a rotation turns the o
 def _entry(obj: Any, active: int) -> Any:
     """The winning ANIMATION_TRANSFORM of ``obj``, None for none."""
     data = obj.anno.element
-    position = winners(data, active).get(ANIMATION)
-    return None if position is None else transformer_subs(data)[position]
+    subs = transformer_subs(data)
+    position = winners(data, active, subs).get(ANIMATION)
+    return None if position is None else subs[position]
+
+
+def can_sway(obj: Any) -> bool:
+    """Whether ``obj`` has an ANIMATION_TRANSFORM under any condition, or still carries a sway."""
+    return bool(obj.get(SWAY_KEY)) or any(sub.spec == ANIMATION for sub in transformer_subs(obj.anno.element))
+
+
+def sway_parts(root: Any) -> list[Any]:
+    """The parts of ``root`` ``apply_sway`` has to look at: most assets have none."""
+    return [obj for obj in element_objects(root) if can_sway(obj)]
 
 
 def _vector(sub: Any, key: str) -> list[float]:
@@ -52,9 +63,11 @@ def _speed(sub: Any, key: str) -> float:
     return float(speed) if isinstance(speed, (int, float)) else 1.0
 
 
-def offset_of(obj: Any, active: int) -> tuple[tuple[float, float, float], float] | None:
-    """(Blender position amplitude, cycles per second) of the winning ANIMATION_TRANSFORM, None for none."""
-    sub = _entry(obj, active)
+def offset_of(obj: Any, active: int, sub: Any = False) -> tuple[tuple[float, float, float], float] | None:
+    """(Blender position amplitude, cycles per second) of the winning ANIMATION_TRANSFORM, None for none.
+
+    ``sub``: that winning entry (or None) when already looked up."""
+    sub = _entry(obj, active) if sub is False else sub
     if sub is None:
         return None
     anno = _vector(sub, "PositionOffset")
@@ -63,9 +76,11 @@ def offset_of(obj: Any, active: int) -> tuple[tuple[float, float, float], float]
     return (anno[_AXES[0]], anno[_AXES[1]], anno[_AXES[2]]), _speed(sub, "PositionSpeed")
 
 
-def sway_of(obj: Any, active: int) -> tuple[tuple[float, float, float], float] | None:
-    """(Blender Euler amplitude in radians, cycles per second) of the winning ANIMATION_TRANSFORM, None for none."""
-    sub = _entry(obj, active)
+def sway_of(obj: Any, active: int, sub: Any = False) -> tuple[tuple[float, float, float], float] | None:
+    """(Blender Euler amplitude in radians, cycles per second) of the winning ANIMATION_TRANSFORM, None for none.
+
+    ``sub``: that winning entry (or None) when already looked up."""
+    sub = _entry(obj, active) if sub is False else sub
     if sub is None:
         return None
     anno = _vector(sub, "Rotation")
@@ -79,12 +94,15 @@ def sway_of(obj: Any, active: int) -> tuple[tuple[float, float, float], float] |
     return (amplitude[0], amplitude[1], amplitude[2]), cycles
 
 
-def apply_sway(root: Any, seconds: float) -> None:
-    """Set the sway of every swaying part of ``root`` for the time ``seconds``."""
+def apply_sway(root: Any, seconds: float, parts: list[Any] | None = None) -> None:
+    """Set the sway of every swaying part of ``root`` for the time ``seconds``.
+
+    ``parts``: ``sway_parts(root)`` when cached by the caller (playback calls this every frame)."""
     active = effective_conditions(root)
-    for obj in element_objects(root):
-        turn = sway_of(obj, active)
-        move = offset_of(obj, active)
+    for obj in element_objects(root) if parts is None else parts:
+        entry = _entry(obj, active)
+        turn = sway_of(obj, active, entry)
+        move = offset_of(obj, active, entry)
         if obj.get(SWAY_KEY):
             clear_object(obj)
         if turn is None and move is None:

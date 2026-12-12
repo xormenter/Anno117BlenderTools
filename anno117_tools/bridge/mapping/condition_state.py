@@ -80,12 +80,12 @@ def bound_position(data: Any, active: int) -> int:
     return found
 
 
-def winners(data: Any, active: int) -> dict[str, int]:
+def winners(data: Any, active: int, subs: list[Any] | None = None) -> dict[str, int]:
     """Per transformer type, the position of the last entry matching ``active``: each type applies on its own, so
     an ORIENTATION, an animation and a colour transformer can all be active at once. VISIBILITY entries are left
-    out, as every one of them counts (``visible``)."""
+    out, as every one of them counts (``visible``). ``subs``: ``transformer_subs(data)`` when already at hand."""
     found: dict[str, int] = {}
-    for position, sub in enumerate(transformer_subs(data)):
+    for position, sub in enumerate(transformer_subs(data) if subs is None else subs):
         if sub.spec != VISIBILITY and matches(str(sub.spec), conditions_of(sub), active):
             found[str(sub.spec)] = position
     return found

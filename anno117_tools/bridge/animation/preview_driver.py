@@ -21,7 +21,7 @@ from ..particles.particle_preview import restart
 from ..session_state import get_session
 from .animation_loader import DURATION, clip_action, load_clip, scene_fps
 from .sequence_rows import asset_sequences, model_clips, sequence_by_uid
-from .sway import apply_sway, clear_sway
+from .sway import apply_sway, clear_sway, sway_parts
 
 log = logging.getLogger(__name__)
 
@@ -370,11 +370,24 @@ def sway_roots(scene: Any) -> list[Any]:
 
 
 _sway_time: dict[int, tuple[float | None, float]] = {}  # scene pointer -> (last timeline time, time looped away)
+# root pointer -> names of its parts that can sway, found once per playback: walking every part's transformers each
+# frame cost the forum ~50 ms a frame although none of its parts sways
+_sway_cache: dict[int, list[str]] = {}
+
+
+def _cached_sway_parts(root: Any) -> list[Any]:
+    key = root.as_pointer()
+    names = _sway_cache.get(key)
+    if names is None:
+        names = _sway_cache[key] = [o.name for o in sway_parts(root)]
+    found = [bpy.data.objects.get(n) for n in names]
+    return [o for o in found if o is not None]
 
 
 def on_playback_stop(scene: Any) -> None:
     """Playback stopped: take the procedural sway off the parts again."""
     _sway_time.pop(scene.as_pointer(), None)
+    _sway_cache.clear()
     for key in (_SWAY_LAST, _SWAY_LOOPED):  # properties left by older versions
         if key in scene:
             del scene[key]
@@ -405,7 +418,7 @@ def on_frame(scene: Any) -> None:
         swaying = sway_seconds(scene, seconds)
         for root in sway_roots(scene):
             try:
-                apply_sway(root, swaying)
+                apply_sway(root, swaying, _cached_sway_parts(root))
             except Exception:
                 log.exception("sway of %s failed at %.2f s", root.name, swaying)
     for root in sorted(preview_roots(scene), key=_depth):  # outer assets first: sub-assets inherit their bits
@@ -427,6 +440,7 @@ def on_load(_scene: Any) -> None:
     """After a .blend load: re-attach the plans, or drop a preview whose plan cannot be built."""
     _plans().clear()
     _sway_time.clear()
+    _sway_cache.clear()
     for scene in bpy.data.scenes:
         _restore_plans(scene)
 

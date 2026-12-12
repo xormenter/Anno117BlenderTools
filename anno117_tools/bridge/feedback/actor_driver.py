@@ -404,7 +404,10 @@ def _place(entry: dict[str, Any], seconds: float) -> None:
     # Blender rebuild the whole depsgraph (~100 ms with a forum full of actors, every time any actor comes or goes).
     shown = bool(seg.visible)
     scale = seg.scale if shown else 0.0
-    pose = (x, z, y, yaw, scale)  # file (x, y up, z) -> Blender (x, z, y), see core.geometry.coordinate_system
+    # file (x, y up, z) -> Blender (x, z, y), see core.geometry.coordinate_system. A shrunk actor is placed once per
+    # segment (where it is when the segment is reached): moving it along its hidden path re-evaluated and re-skinned
+    # its unit every frame for nothing, and most of a forum's actors are inside at any time
+    pose = (x, z, y, yaw, scale) if shown else (i,)
     if pose != entry.get("pose"):  # an idle actor writes nothing: every write re-evaluates its unit
         entry["pose"] = pose
         holder.location = (x, z, y)
@@ -761,7 +764,8 @@ def _dispatched(buckets: Buckets) -> None:
 
 def register_extra() -> None:
     unregister_extra()
-    bpy.app.handlers.frame_change_post.append(_make(_on_frame, "frame"))
+    # pre, not post: actors moved after the frame's evaluation made Blender evaluate every moved unit a second time
+    bpy.app.handlers.frame_change_pre.append(_make(_on_frame, "frame"))
     bpy.app.handlers.load_post.append(_make(on_load, "load"))
     bpy.app.handlers.undo_post.append(_make(on_undo_redo, "undo"))
     bpy.app.handlers.redo_post.append(_make(on_undo_redo, "redo"))
@@ -773,6 +777,7 @@ def unregister_extra() -> None:
     cancel_timers(__name__)
     for handlers in (
         bpy.app.handlers.frame_change_post,
+        bpy.app.handlers.frame_change_pre,
         bpy.app.handlers.load_post,
         bpy.app.handlers.undo_post,
         bpy.app.handlers.redo_post,
