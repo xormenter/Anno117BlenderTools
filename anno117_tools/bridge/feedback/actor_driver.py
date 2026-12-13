@@ -344,15 +344,6 @@ def _toggles(parts: list[Any]) -> list[tuple[Any, list[int], tuple[float, ...]]]
     return found
 
 
-def _tracks(parts: list[Any]) -> list[Any]:
-    found = []
-    for part in parts:
-        data = part.animation_data if part.type == "ARMATURE" else None
-        if data is not None:
-            found += [t for t in data.nla_tracks if t.name == TRACK]
-    return found
-
-
 def _entry(
     key: tuple[int, int],
     timeline: Any,
@@ -362,8 +353,6 @@ def _entry(
 ) -> dict[str, Any]:
     segments = timeline.segments
     return {
-        "tracks": _tracks(made["parts"]),
-        "animated": None,
         "toggles": _toggles(made["parts"]),
         "masks": masks if masks is not None else [0] * len(segments),
         "mask": None,
@@ -407,6 +396,8 @@ def _place(entry: dict[str, Any], seconds: float) -> None:
     # file (x, y up, z) -> Blender (x, z, y), see core.geometry.coordinate_system. A shrunk actor is placed once per
     # segment (where it is when the segment is reached): moving it along its hidden path re-evaluated and re-skinned
     # its unit every frame for nothing, and most of a forum's actors are inside at any time
+    # Its clips are never muted: Blender drops a muted track's action from the depsgraph relations and unmuting does
+    # not bring it back, so units that came out of a building slid along in one pose (muting saved almost nothing)
     pose = (x, z, y, yaw, scale) if shown else (i,)
     if pose != entry.get("pose"):  # an idle actor writes nothing: every write re-evaluates its unit
         entry["pose"] = pose
@@ -414,11 +405,6 @@ def _place(entry: dict[str, Any], seconds: float) -> None:
         # yaw is RotationY, which the dummy mapper also uses as the Blender Z rotation
         holder.rotation_euler = (0.0, 0.0, yaw)
         holder.scale = (scale, scale, scale)
-        animated = shown and not entry["hidden"]
-        if animated != entry["animated"]:  # a shrunk actor still evaluates its pose every frame: mute its clips
-            entry["animated"] = animated
-            for track in entry["tracks"]:
-                track.mute = not animated
     toggles = entry["toggles"]
     if toggles:
         mask = entry["masks"][i]
@@ -688,7 +674,6 @@ def schedule_visibility(root: Any) -> None:
         for entry in _state(uid)["entries"]:
             entry["hidden"] = entry["config"] in hidden
             entry["visible"] = None
-            entry["animated"] = None
             entry["pose"] = None
             entry["mask"] = None
         scenes = target.users_scene
