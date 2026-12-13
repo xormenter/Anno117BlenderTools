@@ -31,7 +31,7 @@ from ..handlers.dispatcher import Buckets, subscribe, unsubscribe
 from ..mapping.condition_state import unsigned
 from ..session_state import get_session
 from ..timer_registry import add_timer, cancel_timers
-from . import actor_builder
+from . import actor_builder, unit_materials
 from .feedback_model import read_configs
 from .feedback_nodes import find_feedback_group
 from .feedback_services import cached_result, clear_cache, simulate
@@ -517,6 +517,7 @@ def apply(root: Any, result: SimResult) -> None:
             _bake_frozen(context, list(actors.values()))
         except Exception:
             report_error("frozen feedback actors could not be baked", logger=log)
+    _apply_materials(root, entries)
     state["entries"] = entries
     state["result"] = result
     state["shown"] = True
@@ -660,6 +661,23 @@ def schedule_show(root: Any) -> None:
             log.exception("feedback preview toggle of %s failed", target.name)
 
     add_timer(__name__, run)
+
+
+def _apply_materials(root: Any, entries: list[dict[str, Any]]) -> None:
+    """Simple or full unit materials, per the root's setting (``unit_materials``)."""
+    try:
+        parts = (part for entry in entries for part in entry["parts"])
+        unit_materials.apply(parts, bool(root.anno_feedback_preview.simple_materials))
+    except Exception:
+        report_error(f"unit materials of the feedback preview of {root.name} failed", logger=log)
+
+
+def schedule_materials(root: Any) -> None:
+    """The simple-materials switch changed: rebuild the actors, which get their materials in ``apply``."""
+    collection = actor_builder.collection_of(root)
+    if collection is not None and collection.get(actor_builder.SIGNATURE_KEY) is not None:
+        del collection[actor_builder.SIGNATURE_KEY]
+    schedule_resim(root)
 
 
 def schedule_visibility(root: Any) -> None:

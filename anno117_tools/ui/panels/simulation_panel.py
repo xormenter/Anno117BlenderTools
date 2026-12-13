@@ -53,6 +53,7 @@ def draw_simulation(layout: Any, root: Any) -> None:
     row = col.row(align=True)
     row.prop(props, "show_props")
     row.prop(props, "sequence_fallback", text="Fallback")
+    col.prop(props, "simple_materials")
     col.prop(props, "roll_create_chance")
     col.prop(props, "show_lanes", text="Show Lanes in Timeline")
     draw_operator(layout, "anno.feedback_preview_clear", text="Clear Simulation", icon="TRASH")

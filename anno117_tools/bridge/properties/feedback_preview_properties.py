@@ -27,6 +27,15 @@ def _show_changed(self: bpy.types.PropertyGroup, context: Any) -> None:
         log.exception("feedback preview toggle failed")
 
 
+def _materials_changed(self: bpy.types.PropertyGroup, _context: Any) -> None:
+    try:
+        from ..feedback.actor_driver import schedule_materials
+
+        schedule_materials(self.id_data)
+    except Exception:
+        log.exception("feedback preview materials could not be scheduled")
+
+
 def _resim(self: bpy.types.PropertyGroup, _context: Any) -> None:
     try:
         from ..feedback.actor_driver import schedule_resim
@@ -56,6 +65,15 @@ class AnnoFeedbackPreviewProperties(bpy.types.PropertyGroup):
         description="Tools and goods the units carry. Off plays faster with many units",
         default=True,
         update=_resim,
+    )  # type: ignore[valid-type]
+    simple_materials: BoolProperty(
+        name="Simple Materials",
+        description=(
+            "Units get a plain material (diffuse texture only) instead of the full Anno preview material: "
+            "Material Preview plays much faster. Off: the full materials, with normal maps and dye"
+        ),
+        default=True,
+        update=_materials_changed,
     )  # type: ignore[valid-type]
     sequence_fallback: BoolProperty(
         name="Sequence Fallback",
