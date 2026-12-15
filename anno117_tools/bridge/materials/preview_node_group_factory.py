@@ -90,6 +90,8 @@ _DYE_VEC_PREFIX = "AnnoDyeUV"
 # Object custom property with the multi-dye palette column, read by an Attribute node: on the drawn object and on
 # the empty instancing it (a sub-file / library instance); the two are added. Set via ``Object.anno.dye_variation``.
 DYE_ATTRIBUTE = "anno_dye_variation"
+# RGB node holding the player colour in a simple unit material (feedback/unit_materials.py)
+PLAYER_COLOR_NODE = "AnnoPlayerColor"
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,6 +169,9 @@ def apply_state(mat: bpy.types.Material, state: PreviewState) -> None:
     tree = mat.node_tree
     if tree is None:
         return
+    player = tree.nodes.get(PLAYER_COLOR_NODE)
+    if player is not None:
+        player.outputs[0].default_value = (*state.player_color, 1.0)
     for node in tree.nodes:
         if node.bl_idname != "ShaderNodeGroup" or node.node_tree is None:
             continue
@@ -175,6 +180,31 @@ def apply_state(mat: bpy.types.Material, state: PreviewState) -> None:
             node.inputs["Player Color"].default_value = (*state.player_color, 1.0)
         elif node.node_tree.name.startswith(_UV_GROUP_PREFIX):
             node.inputs["Scroll Time"].default_value = state.scroll_time
+
+
+def add_dye_palette(n: _Nodes, image: Any) -> dict[str, Any]:
+    """Nodes sampling the multi-dye palette at the object's column; colour outputs by preview group input name."""
+    image.colorspace_settings.name = "sRGB"  # the loader only marks diffuse as sRGB; the palette is colour
+    # Column: the object's dye variation (+ its instancer's), u = (column mod width + 0.5) / width, per object in
+    # one shared material. Row 0 is the top of the image (v near 1).
+    width = float(max(1, image.size[0]))
+    own = n.add("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name=DYE_ATTRIBUTE)
+    inst = n.add("ShaderNodeAttribute", attribute_type="INSTANCER", attribute_name=DYE_ATTRIBUTE)
+    column = n.math("FLOORED_MODULO", n.math("ADD", own.outputs["Fac"], inst.outputs["Fac"]), width)
+    u = n.math("DIVIDE", n.math("ADD", n.math("FLOOR", column), 0.5), width)
+    colors: dict[str, Any] = {}
+    for socket, v in (("Dye Color A", 0.75), ("Dye Color B", 0.25)):
+        node = n.add("ShaderNodeTexImage", image=image, interpolation="Closest", extension="EXTEND")
+        node.name = f"{_DYE_NODE_PREFIX}{socket[-1]}"
+        node.location = (-600, -(1.0 - v) * 800 - 1400)
+        # an unlinked Vector input means "use the mesh UVs", so the sample point is a linked node
+        uv = n.add("ShaderNodeCombineXYZ")
+        uv.name = f"{_DYE_VEC_PREFIX}{socket[-1]}"
+        n.link(u, uv.inputs[0])
+        uv.inputs[1].default_value = v
+        n.link(uv.outputs[0], node.inputs["Vector"])
+        colors[socket] = node.outputs["Color"]
+    return colors
 
 
 class PreviewNodeGroupFactory:
@@ -375,25 +405,8 @@ class PreviewNodeGroupFactory:
         palette = tex(slots.multi_dye_tex, 5) if flag(fields, "MULTI_DYE_ENABLED") else None
         if palette is None:
             return
-        palette.image.colorspace_settings.name = "sRGB"  # the loader only marks diffuse as sRGB; the palette is colour
-        # Column: the object's dye variation (+ its instancer's), u = (column mod width + 0.5) / width, per object in
-        # one shared material. Row 0 is the top of the image (v near 1).
-        width = float(max(1, palette.image.size[0]))
-        own = n.add("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name=DYE_ATTRIBUTE)
-        inst = n.add("ShaderNodeAttribute", attribute_type="INSTANCER", attribute_name=DYE_ATTRIBUTE)
-        column = n.math("FLOORED_MODULO", n.math("ADD", own.outputs["Fac"], inst.outputs["Fac"]), width)
-        u = n.math("DIVIDE", n.math("ADD", n.math("FLOOR", column), 0.5), width)
-        for socket, v in (("Dye Color A", 0.75), ("Dye Color B", 0.25)):
-            node = n.add("ShaderNodeTexImage", image=palette.image, interpolation="Closest", extension="EXTEND")
-            node.name = f"{_DYE_NODE_PREFIX}{socket[-1]}"
-            node.location = (-600, -(1.0 - v) * 800 - 1400)
-            # an unlinked Vector input means "use the mesh UVs", so the sample point is a linked node
-            uv = n.add("ShaderNodeCombineXYZ")
-            uv.name = f"{_DYE_VEC_PREFIX}{socket[-1]}"
-            n.link(u, uv.inputs[0])
-            uv.inputs[1].default_value = v
-            n.link(uv.outputs[0], node.inputs["Vector"])
-            n.link(node.outputs["Color"], grp.inputs[socket])
+        for socket, color in add_dye_palette(n, palette.image).items():
+            n.link(color, grp.inputs[socket])
         n.tree.nodes.remove(palette)
         grp.inputs["Use Multi Dye"].default_value = 1.0
         channels = get_scalar(fields, "MULTI_DYE_CHANNEL_COUNT", 1) or 1

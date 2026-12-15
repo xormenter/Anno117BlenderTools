@@ -1,7 +1,7 @@
-"""Simple materials for feedback preview units: diffuse texture and alpha clip only.
+"""Simple materials for feedback preview units: diffuse texture, dye colours and alpha clip only.
 
 The full Anno preview material samples a normal map, so Blender recomputes the tangents of every re-skinned unit mesh
-each frame in Material Preview, plus masks, dye and gloss maths per pixel. Units are small on screen, so the preview
+each frame in Material Preview, plus metal, gloss and AO maths per pixel. Units are small on screen, so the preview
 swaps each actor part's material for a simple one (object-linked slot; the unit's own data stays untouched). The
 full material and the slot's link mode are kept on the object, so switching back restores them exactly. Materials
 without an Anno preview group (particles, effects) are left as they are.
@@ -15,11 +15,15 @@ from typing import Any
 
 import bpy
 
+from ..materials.preview_node_group_factory import PLAYER_COLOR_NODE, _Nodes, add_dye_palette, scene_state
+
 log = logging.getLogger(__name__)
 
 SOURCE_KEY = "anno117_simple_source"  # on a simple material: the full material it stands for
 _FULL_KEY = "anno117_full_material_"  # + slot index, on an actor part: the full material of that slot
 _LINK_KEY = "anno117_full_link_"  # + slot index: the slot's link mode before the swap
+_VERSION_KEY = "anno117_simple_version"  # on a simple material: the _VERSION that built it
+_VERSION = 2  # raise when _fill changes: simple materials saved in a file are then rebuilt
 _GROUP_PREFIX = "AnnoPreview_"
 _CLIP = 0.5  # same alpha reference as the full preview
 
@@ -40,8 +44,9 @@ def _input(node: Any, name: str, default: float = 0.0) -> float:
     return float(socket.default_value) if socket is not None and hasattr(socket, "default_value") else default
 
 
-def _diffuse_image(group: Any) -> Any:
-    socket = group.inputs.get("Diffuse Tex")
+def _image(group: Any, name: str) -> Any:
+    """The image linked to the group's input ``name``, or None."""
+    socket = group.inputs.get(name)
     if socket is None:
         return None
     for link in socket.links:
@@ -51,34 +56,49 @@ def _diffuse_image(group: Any) -> Any:
     return None
 
 
-def _build(full: Any, group: Any) -> Any:
-    mat = bpy.data.materials.new(f"Simple {full.name}")
+def _dyed(n: _Nodes, group: Any, base: Any) -> Any:
+    """``base`` tinted like in the full preview: mask R with the player or first palette colour, G with the second."""
+    mask = _image(group, "Dye Mask")
+    if mask is None:
+        return base
+    weights = n.add("ShaderNodeSeparateColor")
+    n.link(n.add("ShaderNodeTexImage", image=mask).outputs["Color"], weights.inputs[0])
+    palette = _image(group, "Dye Color A") if _input(group, "Use Multi Dye") > 0.5 else None
+    if palette is None:
+        player = n.add("ShaderNodeRGB", name=PLAYER_COLOR_NODE)
+        player.outputs[0].default_value = (*scene_state().player_color, 1.0)
+        return n.mix("MULTIPLY", weights.outputs[0], base, player.outputs[0])
+    colors = add_dye_palette(n, palette)
+    tint = n.mix("MIX", weights.outputs[0], (1.0, 1.0, 1.0, 1.0), colors["Dye Color A"])
+    if _input(group, "Use Dye B") > 0.5:
+        tint = n.mix("MIX", weights.outputs[1], tint, colors["Dye Color B"])
+    return n.mix("MULTIPLY", 1.0, base, tint)
+
+
+def _fill(mat: Any, full: Any, group: Any) -> None:
+    """(Re)build the simple material ``mat`` of ``full``."""
     mat[SOURCE_KEY] = full
+    mat[_VERSION_KEY] = _VERSION
     mat.surface_render_method = full.surface_render_method
     mat.use_backface_culling = full.use_backface_culling
     tree = mat.node_tree
     tree.nodes.clear()
-    out = tree.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = tree.nodes.new("ShaderNodeBsdfPrincipled")
+    n = _Nodes(tree)
+    out = n.add("ShaderNodeOutputMaterial")
+    bsdf = n.add("ShaderNodeBsdfPrincipled")
     bsdf.inputs["Roughness"].default_value = 0.8
-    tree.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    image = _diffuse_image(group)
+    n.link(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    image = _image(group, "Diffuse Tex")
     if image is None:
         bsdf.inputs["Base Color"].default_value = (0.6, 0.6, 0.6, 1.0)
-        return mat
-    tex = tree.nodes.new("ShaderNodeTexImage")
-    tex.image = image
-    tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        return
+    tex = n.add("ShaderNodeTexImage", image=image)
+    n.link(_dyed(n, group, tex.outputs["Color"]), bsdf.inputs["Base Color"])
     if _input(group, "Use Alpha") > 0.5:
         alpha = tex.outputs["Alpha"]
         if _input(group, "Use Clip") > 0.5:
-            clip = tree.nodes.new("ShaderNodeMath")
-            clip.operation = "GREATER_THAN"
-            clip.inputs[1].default_value = _CLIP
-            tree.links.new(alpha, clip.inputs[0])
-            alpha = clip.outputs[0]
-        tree.links.new(alpha, bsdf.inputs["Alpha"])
-    return mat
+            alpha = n.math("GREATER_THAN", alpha, _CLIP)
+        n.link(alpha, bsdf.inputs["Alpha"])
 
 
 class _Simple:
@@ -89,13 +109,20 @@ class _Simple:
         for mat in bpy.data.materials:
             source = mat.get(SOURCE_KEY)
             if source is not None:
+                group = _preview_group(source) if mat.get(_VERSION_KEY) != _VERSION else None
+                if group is not None:
+                    _fill(mat, source, group)
                 self.known[source.as_pointer()] = mat
 
     def of(self, full: Any) -> Any:
         key = full.as_pointer()
         if key not in self.known:
             group = _preview_group(full)
-            self.known[key] = None if group is None else _build(full, group)
+            mat = None
+            if group is not None:
+                mat = bpy.data.materials.new(f"Simple {full.name}")
+                _fill(mat, full, group)
+            self.known[key] = mat
         return self.known[key]
 
 

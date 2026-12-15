@@ -8,9 +8,11 @@ from pathlib import Path
 import bpy
 import pytest
 
+from anno117_tools.bridge.feedback import unit_materials
 from anno117_tools.bridge.mapping.build_context import BuildContext
 from anno117_tools.bridge.mapping.mapper_registry import MapperRegistry
 from anno117_tools.bridge.materials.material_builder import MaterialBuilder
+from anno117_tools.bridge.materials.preview_updater import PreviewUpdater
 from anno117_tools.core.domain.element import Element, FieldValue
 from anno117_tools.core.infra.settings import Settings
 from anno117_tools.core.schema.schema_registry import SchemaRegistry
@@ -83,3 +85,58 @@ def test_palette_is_wired_and_tints(ctx: BuildContext) -> None:
     assert all(n.outputs["Fac"].is_linked for n in attrs)
     uvs = [n for n in tree.nodes if n.name.startswith("AnnoDyeUV")]
     assert uvs and all(n.inputs[0].is_linked for n in uvs)
+
+
+def test_simple_unit_material_keeps_the_dye(ctx: BuildContext) -> None:
+    """Regression: simple feedback unit materials showed only the grey diffuse texture."""
+    full = MaterialBuilder().build(_element(), ctx, None)
+    mesh = bpy.data.meshes.new("dye_unit")
+    mesh.materials.append(full)
+    obj = bpy.data.objects.new("dye_unit", mesh)
+    unit_materials.apply([obj], True)
+    simple = obj.material_slots[0].material
+    assert simple != full
+
+    def check() -> None:
+        nodes = simple.node_tree.nodes
+        bsdf = next(n for n in nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+        assert bsdf.inputs["Base Color"].links[0].from_node.bl_idname == "ShaderNodeMix"
+        assert nodes["AnnoDyeA"].outputs["Color"].is_linked
+        assert {n.attribute_name for n in nodes if n.bl_idname == "ShaderNodeAttribute"} == {"anno_dye_variation"}
+        assert not any(n.bl_idname == "ShaderNodeNormalMap" for n in nodes)
+
+    check()
+    # a simple material saved by an older version is rebuilt in place
+    del simple[unit_materials._VERSION_KEY]
+    simple.node_tree.nodes.clear()
+    unit_materials.apply([obj], True)
+    assert obj.material_slots[0].material == simple
+    check()
+    bpy.data.objects.remove(obj)
+    bpy.data.meshes.remove(mesh)
+    bpy.data.materials.remove(simple)
+
+
+def test_simple_unit_material_follows_the_player_color(ctx: BuildContext) -> None:
+    element = _element()
+    fields = tuple(f for f in element.fields if not f.key.startswith(("MULTI_DYE", "cMultiDye")))
+    element = Element(spec="MATERIAL", uid="d2", fields=fields, order=tuple(f.key for f in fields))
+    full = MaterialBuilder().build(element, ctx, None)
+    mesh = bpy.data.meshes.new("dye_player")
+    mesh.materials.append(full)
+    obj = bpy.data.objects.new("dye_player", mesh)
+    unit_materials.apply([obj], True)
+    simple = obj.material_slots[0].material
+    project = bpy.context.scene.anno_project
+    before = tuple(project.player_color)
+    updater = PreviewUpdater()
+    updater.refresh_changed()
+    try:
+        project.player_color = (1.0, 0.0, 0.0)
+        updater.refresh_changed([])
+        assert tuple(simple.node_tree.nodes["AnnoPlayerColor"].outputs[0].default_value)[:3] == (1.0, 0.0, 0.0)
+    finally:
+        project.player_color = before
+        bpy.data.objects.remove(obj)
+        bpy.data.meshes.remove(mesh)
+        bpy.data.materials.remove(simple)

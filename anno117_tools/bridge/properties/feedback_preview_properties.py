@@ -69,8 +69,8 @@ class AnnoFeedbackPreviewProperties(bpy.types.PropertyGroup):
     simple_materials: BoolProperty(
         name="Simple Materials",
         description=(
-            "Units get a plain material (diffuse texture only) instead of the full Anno preview material: "
-            "Material Preview plays much faster. Off: the full materials, with normal maps and dye"
+            "Units get a plain material (diffuse texture and dye colours) instead of the full Anno preview: "
+            "Material Preview plays much faster. Off: the full materials, with normal maps, metal and gloss"
         ),
         default=True,
         update=_materials_changed,

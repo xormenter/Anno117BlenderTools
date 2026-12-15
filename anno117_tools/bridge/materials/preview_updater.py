@@ -13,6 +13,7 @@ from ..error_log import report_error
 from ..handlers.dispatcher import Buckets, subscribe, unsubscribe
 from .preview_node_group_factory import (
     GROUP_VERSION,
+    PLAYER_COLOR_NODE,
     PreviewNodeGroupFactory,
     PreviewState,
     apply_state,
@@ -69,6 +70,8 @@ class PreviewUpdater:
         for mat in materials:
             try:
                 if not mat.anno.generated_tree:
+                    if state_changed and mat.node_tree is not None and PLAYER_COLOR_NODE in mat.node_tree.nodes:
+                        apply_state(mat, state)  # a simple unit material
                     continue
                 if mat.get(HASH_KEY) != _field_signature(mat):
                     self.refresh(mat)
