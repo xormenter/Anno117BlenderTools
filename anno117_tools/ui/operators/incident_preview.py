@@ -13,12 +13,13 @@ from bpy.props import EnumProperty
 from ...bridge import kinds
 from ...bridge.incidents.incident_catalog_access import incident_catalog
 from ...bridge.incidents.incident_driver import schedule_rebuild
-from ...bridge.incidents.incident_dummies import DUMMY_SPEC, next_dummy_name
+from ...bridge.incidents.incident_dummies import DUMMY_SPEC, ifo_dummies, next_dummy_name
 from ...bridge.mapping.new_elements import new_part
 from ...bridge.services.project_service import ProjectService
 from ...bridge.session_state import get_session
-from ...core.domain.dummy_categories import DISEASE, FIRE, RIOT
+from ...core.domain.dummy_categories import DISEASE, FIRE, INCIDENT_PREFIXES, RIOT
 from ...core.domain.element import FieldValue
+from ...core.game_data.effect_spawn import DIRECTION_HORIZONTAL
 from ..menus.menu_item import MenuItem
 from .context_helpers import build_part, ensure_group, schema_registry, target_asset
 
@@ -122,6 +123,34 @@ class ANNO_OT_add_incident_dummy(_RootOperator):
     variant: EnumProperty(  # type: ignore[valid-type]
         name="Type", items=[(key, v[2], v[3]) for key, v in VARIANTS.items()], default="FIRE"
     )
+
+    def invoke(self, context: Any, _event: Any) -> set[str]:
+        """Preselect the type the previewed incident needs: the first spawn item whose dummies the model lacks."""
+        try:
+            root = target_asset(context)
+            assert root is not None
+            catalog = incident_catalog(ProjectService(context).mod_root)
+            effect = catalog.get(root.anno_incident_preview.effect_guid) if catalog is not None else None
+            if effect is not None:
+                infos = [info for _obj, info in ifo_dummies(root)]
+                wanted = [i for i in effect.items if i.dummy_name in INCIDENT_PREFIXES]
+                missing = [
+                    i
+                    for i in wanted
+                    if not any(
+                        d.prefix == i.dummy_name and (d.horizontal or i.direction != DIRECTION_HORIZONTAL)
+                        for d in infos
+                    )
+                ]
+                item = (missing or wanted or [None])[0]
+                if item is not None:
+                    window = item.direction == DIRECTION_HORIZONTAL
+                    same_prefix = [(k, v) for k, v in VARIANTS.items() if v[0] == item.dummy_name]
+                    exact = [k for k, v in same_prefix if (v[1] is _LEVEL) == window]
+                    self.variant = (exact or [k for k, _v in same_prefix])[0]
+        except Exception:
+            log.exception("matching the incident dummy to the effect failed")
+        return self.execute(context)
 
     def execute(self, context: Any) -> set[str]:
         try:
