@@ -8,9 +8,12 @@ import bpy
 import numpy as np
 
 from ...core.domain.element import ChildList, Element, FieldValue
+from ...core.domain.heightmap_grid import HeightGrid
 from ...core.domain.uid import new_uid
+from ...core.schema.field_spec import FieldKind
 from ...core.validation.issue import Severity
 from .. import kinds
+from ..properties.field_access import get_scalar, get_vector, set_scalar, set_vector
 from .info_colors import color_for
 from .part_mapper import asset_root_of
 from .transform_locks import lock_transform
@@ -23,6 +26,124 @@ TOL = 1e-5
 READONLY_PROP = "anno_export_readonly"
 _CELL = "IFO_HeightmapCell"
 _TRANSFORM = "IFO_HeightmapCell_Transform"
+_HEIGHTMAP = "IFO_MeshHeightmap_Heightmap"
+_ORDER_SEP = "|"
+_ATTRS = (
+    ("_anno_has_height", "BOOLEAN", "value", "has_h"),
+    ("_anno_has_transform", "BOOLEAN", "value", "has_t"),
+    ("_anno_flags", "INT", "value", "flags"),
+    ("_anno_pivot", "FLOAT_VECTOR", "vector", "pivot"),
+)
+
+
+def is_heightmap_object(obj: bpy.types.Object | None) -> bool:
+    """True for a MeshHeightmap grid object."""
+    return obj is not None and obj.type == "MESH" and str(obj.anno.kind) == kinds.IFO_HEIGHTMAP
+
+
+def is_readonly(obj: bpy.types.Object) -> bool:
+    """True when the heightmap has content the mesh cannot represent (resize/clear are refused).
+
+    A heightmap that is read-only only because it is empty (no points, no stored cells) is not.
+    """
+    if not obj.get(READONLY_PROP):
+        return False
+    if len(obj.data.vertices):
+        return True
+    node = _heightmap_node(obj.anno.element)
+    if node is None:
+        return False
+    index = list(obj.anno.element.sub_elements).index(node)
+    return any(int(sub.parent) == index for sub in obj.anno.element.sub_elements)
+
+
+def fill_mesh(mesh: bpy.types.Mesh, grid: HeightGrid) -> None:
+    """Replace the mesh with one vertex per grid point (X/Y = position, Z = height) and the point attributes."""
+    w, h = grid.width, grid.height
+    xs, ys = grid.positions()
+    co = np.column_stack((xs, ys, grid.z)).astype(np.float32) if grid.count else np.zeros((0, 3), np.float32)
+    faces = [
+        (r * w + c, r * w + c + 1, (r + 1) * w + c + 1, (r + 1) * w + c) for r in range(h - 1) for c in range(w - 1)
+    ]
+    mesh.clear_geometry()
+    for name, *_ in _ATTRS:
+        old = mesh.attributes.get(name)
+        if old is not None:
+            mesh.attributes.remove(old)
+    mesh.from_pydata(co.tolist(), [], faces)
+    mesh.update()
+    for name, kind, prop, key in _ATTRS:
+        attr = mesh.attributes.new(name, kind, "POINT")
+        if grid.count:
+            attr.data.foreach_set(prop, getattr(grid, key).reshape(-1))
+
+
+def _heightmap_node(data: object) -> object | None:
+    for sub in data.sub_elements:  # type: ignore[attr-defined]
+        if str(sub.list_key) == "Heightmap" and int(sub.parent) == -1:
+            return sub
+    return None
+
+
+def _set_in_order(node: object, key: str) -> None:
+    order = str(node.order).split(_ORDER_SEP) if node.order else []  # type: ignore[attr-defined]
+    if order and key not in order:
+        node.order = _ORDER_SEP.join([*order, key])  # type: ignore[attr-defined]
+
+
+def read_heightmap(obj: bpy.types.Object) -> HeightGrid:
+    """The grid as edited (placement from the stored element, heights from the mesh Z).
+
+    Raises ValueError when the vertex count does not match Width x Height.
+    """
+    data = obj.anno.element
+    start = get_vector(data.fields, "StartPos") or (0.0, 0.0)
+    step = get_vector(data.fields, "StepSize") or (1.0, 1.0)
+    node = _heightmap_node(data)
+    width = int(get_scalar(node.fields, "Width", 0) or 0) if node is not None else 0  # type: ignore[attr-defined]
+    height = int(get_scalar(node.fields, "Height", 0) or 0) if node is not None else 0  # type: ignore[attr-defined]
+    grid = HeightGrid.empty(
+        (float(start[0] or 0.0), float(start[1] or 0.0)), (float(step[0] or 1.0), float(step[1] or 1.0)), width, height
+    )
+    mesh = obj.data
+    if len(mesh.vertices) != grid.count:
+        raise ValueError(f"{obj.name}: vertex count is not Width x Height")
+    if not grid.count:
+        return grid
+    co = np.zeros(grid.count * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", co)
+    grid.z[:] = co.reshape(-1, 3)[:, 2]
+    for name, _kind, prop, key in _ATTRS:
+        attr = mesh.attributes.get(name)
+        if attr is not None:
+            arr = getattr(grid, key)
+            flat = arr.reshape(-1)
+            attr.data.foreach_get(prop, flat)
+            setattr(grid, key, flat.reshape(arr.shape))
+    return grid
+
+
+def write_heightmap(obj: bpy.types.Object, grid: HeightGrid) -> None:
+    """Store the grid's placement and size on the element and rebuild the mesh."""
+    data = obj.anno.element
+    set_vector(data.fields, "StartPos", grid.start)
+    set_vector(data.fields, "StepSize", grid.step)
+    _set_in_order(data, "StartPos")
+    _set_in_order(data, "StepSize")
+    node = _heightmap_node(data)
+    if node is None:
+        node = data.sub_elements.add()
+        node.spec = _HEIGHTMAP
+        node.uid = new_uid()
+        node.list_key = "Heightmap"
+        node.parent = -1
+        node.order = _ORDER_SEP.join(("Width", "Height", "Map"))
+        _set_in_order(data, "Heightmap")
+    set_scalar(node.fields, "Width", FieldKind.INT, grid.width)
+    set_scalar(node.fields, "Height", FieldKind.INT, grid.height)
+    fill_mesh(obj.data, grid)
+    if READONLY_PROP in obj:
+        del obj[READONLY_PROP]
 
 
 def _pair(element: Element, key: str, default: float) -> tuple[float, float]:
@@ -79,41 +200,18 @@ class InfoHeightmapMapper:
         if not usable:
             width = height = 0
             cells = ()
-        n = width * height
-        co = np.zeros((n, 3), dtype=np.float32)
-        has_h = np.zeros(n, dtype=bool)
-        has_t = np.zeros(n, dtype=bool)
-        flags = np.zeros(n, dtype=np.int32)
-        pivot = np.zeros((n, 3), dtype=np.float32)
+        grid = HeightGrid.empty(start, step, width, height)
         for k, cell in enumerate(cells):
-            row, col = divmod(k, width)
-            co[k, 0] = start[0] + col * step[0]
-            co[k, 1] = start[1] + row * step[1]
             h = cell.value("Height")
             if isinstance(h, (int, float)):
-                co[k, 2] = float(h)
-                has_h[k] = True
+                grid.z[k] = float(h)
+                grid.has_h[k] = True
             if info and info[k] is not None:
                 t = info[k]
-                has_t[k], flags[k], pivot[k] = t[0], t[1], t[2]  # type: ignore[index]
-        faces = [
-            (r * width + c, r * width + c + 1, (r + 1) * width + c + 1, (r + 1) * width + c)
-            for r in range(height - 1)
-            for c in range(width - 1)
-        ]
+                grid.has_t[k], grid.flags[k], grid.pivot[k] = t[0], t[1], t[2]  # type: ignore[index]
         mesh = bpy.data.meshes.new(ctx.unique_name("MeshHeightmap"))
-        mesh.from_pydata(co.tolist(), [], faces)
-        mesh.update()
+        fill_mesh(mesh, grid)
         ctx.track(mesh)
-        for name, kind, prop, data in (
-            ("_anno_has_height", "BOOLEAN", "value", has_h),
-            ("_anno_has_transform", "BOOLEAN", "value", has_t),
-            ("_anno_flags", "INT", "value", flags),
-            ("_anno_pivot", "FLOAT_VECTOR", "vector", pivot),
-        ):
-            attr = mesh.attributes.new(name, kind, "POINT")
-            if n:
-                attr.data.foreach_set(prop, data.reshape(-1))
         obj = bpy.data.objects.new(ctx.unique_name("MeshHeightmap"), mesh)
         obj.color = color_for(element.spec)
         ctx.link(obj)

@@ -220,6 +220,28 @@ def test_heightmap_grid_edit_and_empty_cells(env: Env) -> None:
     assert out.count(b"<i />") == 3
 
 
+def test_heightmap_resize_and_clear(env: Env) -> None:
+    from anno117_tools.bridge.mapping.info_heightmap_mapper import read_heightmap, write_heightmap
+    from anno117_tools.core.domain.heightmap_grid import fit_heightmap
+
+    codec, doc, group = _build(env)
+    hm = _child(group, "IFO_MeshHeightmap")
+    new = fit_heightmap(read_heightmap(hm), (-1.0, -2.0, 0.0, -1.5), 0.5)
+    assert (new.start, new.width, new.height) == ((-1.5, -2.5), 5, 4)
+    write_heightmap(hm, new)
+    assert len(hm.data.vertices) == 20
+    root = codec.read(_roundtrip(env, codec, doc, group), FileType.IFO).root.items("MeshHeightmap")[0]
+    assert root.value("StartPos")[:2] == (-1.5, -2.5)
+    grid = root.items("Heightmap")[0]
+    assert (grid.value("Width"), grid.value("Height")) == (5, 4)
+    heights = [c.value("Height") for c in grid.items("Map")]
+    assert heights[7] == 0.25 and heights[11] == 0.125
+    assert sum(h is not None for h in heights) == 2
+    write_heightmap(hm, read_heightmap(hm).cleared())
+    root = codec.read(_roundtrip(env, codec, doc, group), FileType.IFO).root.items("MeshHeightmap")[0]
+    assert all(c.value("Height") is None for c in root.items("Heightmap")[0].items("Map"))
+
+
 def test_heightmap_readonly_with_other_content(env: Env) -> None:
     old = b"<i />\n        <i>\n          <Height>0.25"
     new = b"<i><Odd>1</Odd></i>\n        <i>\n          <Height>0.25"
