@@ -50,14 +50,11 @@ def draw_transformers(layout: Any, obj: Any, conditions: Any) -> None:
 
 
 def draw_lods(layout: Any, obj: Any) -> None:
-    """LOD list with the active LOD and the Load / Set active buttons."""
+    """LOD list (picking a row loads and shows that level) and the Export Mesh button."""
     model = obj.anno.model
     box = layout.box()
-    box.label(text="LODs")
-    box.template_list("ANNO_UL_lods", "", model, "lods", model, "active_lod", rows=3)
-    row = box.row(align=True)
-    draw_operator(row, "anno.load_lods", text="Load LODs", icon="FILE_REFRESH")
-    draw_operator(row, "anno.set_active_lod", text="Set Active", icon="CHECKMARK")
+    box.label(text="LODs (click to show)")
+    box.template_list("ANNO_UL_lods", "", model, "lods", model, "lod_index", rows=3)
     draw_operator(box, "anno.export_mesh", text="Export Mesh...", icon="EXPORT")
 
 

@@ -1,4 +1,4 @@
-"""ManualExportService: write one mesh (the LOD shown) or one texture to a data path the user chose.
+"""ManualExportService: write one mesh (one LOD) or one texture to a data path the user chose.
 
 The asset export never writes rdm or dds files; this is the only place that does.
 """
@@ -20,6 +20,7 @@ from ..mapping.model_mesh_flow import export_model_mesh
 from ..properties.field_access import set_scalar
 from .export_service import ExportService, destination_of, plan_mesh
 from .export_steps import PlannedFile, texture_step
+from .lod_service import ensure_lod
 from .project_service import ProjectService
 
 if TYPE_CHECKING:
@@ -30,15 +31,20 @@ _MODEL_KINDS = (kinds.MODEL, kinds.CLOTH)
 _MOD_MARKER = "modgraphics"  # paths containing it are mod files, even if the game folder has them
 
 
+def _lod_holder(obj: Object) -> Object:
+    """The object holding the LOD list: the model itself, or (older files) its mesh child."""
+    return obj if len(obj.anno.model.lods) else mesh_object_of(obj)
+
+
 def shown_level(obj: Object) -> int:
     """The LOD level the model displays."""
-    model = mesh_object_of(obj).anno.model
+    model = _lod_holder(obj).anno.model
     return int(model.active_lod) if len(model.lods) else 0
 
 
-def model_data_path(obj: Object) -> str:
-    """The suggested rdm path of the shown LOD ("" for a mesh that never had a file)."""
-    return level_path(obj, shown_level(obj))
+def model_data_path(obj: Object, level: int | None = None) -> str:
+    """The suggested rdm path of ``level`` (default: the shown LOD; "" for a mesh that never had a file)."""
+    return level_path(_lod_holder(obj), shown_level(obj) if level is None else level)
 
 
 class ManualExportService:
@@ -48,14 +54,22 @@ class ManualExportService:
         self.context = context
         self.project = ProjectService(context)
 
-    def export_mesh(self, obj: Object, path_text: str, *, override_game: bool = False) -> list[DataPath]:
-        """Write the mesh of the shown LOD to ``path_text``. Other levels are never written or copied."""
+    def export_mesh(
+        self, obj: Object, path_text: str, *, level: int | None = None, override_game: bool = False
+    ) -> list[DataPath]:
+        """Write the mesh of LOD ``level`` (default: the shown one) to ``path_text``. Other levels are untouched."""
         path = DataPath.of(path_text.strip())
         if not path.text or path.suffix != ".rdm":
             raise ExportBlockedError("choose a data path ending in .rdm", path=path_text)
         mesh_obj = mesh_object_of(obj)
         mesh = mesh_obj.data
-        level = shown_level(obj)
+        shown = shown_level(obj)
+        level = shown if level is None else level
+        if level != shown:
+            holder = _lod_holder(obj)
+            if not ensure_lod(holder, level):
+                raise ExportBlockedError(f"{obj.name}: LOD {level} has no mesh to write")
+            mesh = next(i.mesh for i in holder.anno.model.lods if int(i.lod) == level)
         ctx = self._context()
         export_model_mesh(mesh_obj, ctx.load(obj.anno.element), ctx)
         errors = [i for i in ctx.issues if i.severity == Severity.ERROR]
@@ -137,7 +151,7 @@ class ManualExportService:
             if str(obj.anno.kind) not in _MODEL_KINDS:
                 continue
             mesh_obj = mesh_object_of(obj)
-            lods = mesh_obj.anno.model.lods
+            lods = _lod_holder(obj).anno.model.lods
             if mesh_obj != source and mesh_obj.data != mesh and all(i.mesh != mesh for i in lods):
                 continue
             for item in lods:

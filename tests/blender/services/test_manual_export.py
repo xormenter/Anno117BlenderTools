@@ -91,3 +91,18 @@ def test_only_the_shown_lod_is_written(env: Env) -> None:
     assert service.lod_gaps(model) == []  # a missing level is fine
     service.export_mesh(model, "data/base/test/m_lod0.rdm", override_game=True)
     assert service.lod_gaps(model) == ["LOD 1 is still the game's mesh"]
+
+
+def test_a_lod_that_is_not_shown_can_be_written(env: Env) -> None:
+    lower = env.game.joinpath(*["data", "base", "test", "m_lod1.rdm"])
+    lower.write_bytes(env.game.joinpath(*RDM.text.split("/")).read_bytes())
+    _, model = _import_edited(env)
+    lods = model.anno.model.lods
+    lods[0].data_path = "data/base/test/m_lod0.rdm"
+    item = lods.add()
+    item.lod, item.data_path = 1, "data/base/test/m_lod1.rdm"
+    shown = model.data
+    ManualExportService(bpy.context).export_mesh(model, "data/mymod/new_lod1.rdm", level=1)
+    assert env.mod.joinpath("data", "mymod", "new_lod1.rdm").read_bytes() == lower.read_bytes()
+    assert model.data == shown and model.anno.model.active_lod == 0
+    assert lods[1].data_path == "data/mymod/new_lod1.rdm" and lods[0].data_path == "data/base/test/m_lod0.rdm"

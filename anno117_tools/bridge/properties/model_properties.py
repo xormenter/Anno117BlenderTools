@@ -9,10 +9,22 @@ from .list_selection import on_active_clip
 from .lod_item import AnnoLodItem
 
 
+def _on_lod_index(self: object, context: object) -> None:
+    from ..services.lod_service import on_lod_index  # lazy: services import the property modules
+
+    on_lod_index(self, context)
+
+
 class AnnoModelProperties(bpy.types.PropertyGroup):
     __annotations__ = {
         "lods": CollectionProperty(name="LODs", type=AnnoLodItem),
-        "active_lod": IntProperty(name="Active LOD", default=0),
+        "active_lod": IntProperty(name="Active LOD", description="The LOD level the model shows", default=0),
+        "lod_index": IntProperty(
+            name="LOD List Index",
+            description="Row picked in the LOD list; picking a row loads and shows that LOD (UI only)",
+            default=0,
+            update=_on_lod_index,
+        ),
         "skinned": BoolProperty(name="Skinned", default=False),
         "active_clip": IntProperty(
             name="Clip List Index",

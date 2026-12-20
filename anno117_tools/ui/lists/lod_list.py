@@ -23,11 +23,13 @@ class ANNO_UL_lods(bpy.types.UIList):
         active_propname: str,
         index: int,
     ) -> None:
-        """Draw ``LOD n  <mesh>  <path>``."""
+        """Draw ``LOD n  <path>`` with an eye on the shown level and a mark on levels not loaded yet."""
+        shown = int(item.lod) == int(data.active_lod)
         row = layout.row(align=True)
-        row.label(text=f"LOD {item.lod}")
-        row.label(text=item.mesh.name if item.mesh is not None else "(no mesh)", icon="MESH_DATA")
-        row.label(text=str(item.data_path))
+        row.label(text=f"LOD {item.lod}", icon="HIDE_OFF" if shown else "BLANK1")
+        row.label(text=str(item.data_path) or "(no file)")
+        if item.mesh is None:
+            row.label(text="not loaded")
 
 
 BPY_CLASSES = (ANNO_UL_lods,)

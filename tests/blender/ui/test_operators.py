@@ -290,3 +290,21 @@ def test_select_parent_skips_the_asset_root(root: bpy.types.Object) -> None:
     assert bpy.ops.anno.select_parent() == {"FINISHED"}
     assert bpy.context.active_object == model
     assert list(bpy.context.selected_objects) == [model]
+
+
+def test_picking_a_lod_row_shows_it(root: bpy.types.Object) -> None:
+    model = next(m for m in _children(root, kinds.MODEL) if len(m.anno.model.lods))
+    lod0 = model.data
+    model.anno.model.lod_index = 0
+    assert model.data == lod0 and model.anno.model.active_lod == 0
+    if len(model.anno.model.lods) > 1:
+        model.anno.model.lod_index = 1
+        assert model.anno.model.active_lod == 1 and model.data != lod0
+        assert bpy.ops.anno.set_active_lod(lod=0) == {"FINISHED"}
+        assert model.anno.model.lod_index == 0 and model.data == lod0
+
+
+def test_export_mesh_is_in_the_file_export_menu() -> None:
+    from anno117_tools.ui.menus.menu_collect import collect_items
+
+    assert "anno.export_mesh" in [item.operator for item in collect_items("EXPORT")]
