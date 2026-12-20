@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import random
+import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -154,3 +156,27 @@ def test_corpus_cfg_sample_identical(game_dir: Path) -> None:
 def test_lf_line_endings_read_like_crlf(indent: bytes) -> None:
     lf = TWO_MAINS.replace(b"\r\n", b"\n" + indent)
     assert CODEC.write(CODEC.read(lf, FileType.CFG)) == TWO_MAINS
+
+
+def _indented(data: bytes) -> bytes:
+    return b"".join(b"\t  " + line + b" \r\n" for line in data.replace(b"><", b">\r\n<").splitlines())
+
+
+@pytest.mark.parametrize(
+    "rewrite",
+    [
+        _indented,
+        lambda d: _indented(d).replace(b"\r\n", b"\n"),
+        lambda d: d.replace(b"\r\n", b"\r"),
+        lambda d: d.replace(b"\r\n", b"") + b"\r\n",
+        lambda d: d.replace(b"\r\n", b"\r\n\r\n\r\n").rstrip() + b"\r\n",
+        lambda d: re.sub(rb">([^<>\r\n]+)<", rb">\r\n  \1\r\n<", d),
+        lambda d: re.sub(rb"<(\w+)>([^<>]+)</\1>", rb"<\1 >\2</>", d),
+        lambda d: d.replace(b"<Models>", b"<!-- note: <Config> -->\r\n<Models><!---->"),
+    ],
+    ids=["indented", "indented-lf", "cr", "one-line", "blank-lines", "value-on-own-line", "short-close", "comments"],
+)
+def test_layout_does_not_matter(rewrite: Callable[[bytes], bytes]) -> None:
+    data = rewrite(TWO_MAINS)
+    assert data != TWO_MAINS
+    assert CODEC.write(CODEC.read(data, FileType.CFG)) == TWO_MAINS

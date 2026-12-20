@@ -22,21 +22,33 @@ log = logging.getLogger(__name__)
 # What apply_style writes after the last top-level close tag; any other file end is kept on the root element.
 DEFAULT_ENDING: dict[FileType, bytes] = {FileType.CFG: CRLF, FileType.FC: CRLF, FileType.IFO: b""}
 
-_BARE_LF = re.compile(rb"(?<!\r)\n")
+_CDATA_OR_COMMENT = re.compile(rb"CDATA\[|<!--")
 
 
-def _accept_lf(tree: TagNode) -> None:
-    """Give a file with LF line ends the game's CR LF layout (no indentation), else its elements stay raw."""
-    nodes = [node for node in tree.iter() if node is not tree]
-    if not any(_BARE_LF.search(space) for node in nodes for space in (node.head, node.tail, node.trail)):
-        return
-    for node in nodes:
-        if b"\n" in node.head:
-            node.head = b""
-        if b"\n" in node.trail:
-            node.trail = b""
-        if b"\n" in node.tail:
-            node.tail = CRLF
+def _strip_comments(data: bytes) -> bytes:
+    """``data`` without ``<!-- -->`` comments (the game format has none). Binary CDATA values are skipped over."""
+    kept: list[bytes] = []
+    start = pos = 0
+    while (match := _CDATA_OR_COMMENT.search(data, pos)) is not None:
+        at = match.start()
+        if match.group() == b"<!--":
+            end = data.find(b"-->", match.end())
+            if end < 0:
+                break
+            kept.append(data[start:at])
+            start = pos = end + 3
+        else:  # CDATA[<u32 length><bytes>]
+            pos = at + 11 + int.from_bytes(data[at + 6 : at + 10], "little")
+    kept.append(data[start:])
+    return b"".join(kept)
+
+
+def _normalize_layout(tree: TagNode, file_type: FileType) -> None:
+    """Give the tree the layout ``apply_style`` writes, so indentation, line ends, spacing and the way tags are
+    closed never decide how a file is decoded (the element codec keeps anything else raw)."""
+    for node in tree.iter():
+        node.name = node.name.strip()
+    apply_style(tree, TagStyle(file_type.value))
 
 
 def detect_float_style(tree: TagNode) -> FloatStyle:
@@ -68,10 +80,13 @@ class DocumentCodec:
 
     def read(self, data: bytes, file_type: FileType, stats: dict[str, int] | None = None) -> AssetDocument:
         """Decode file bytes. ``stats`` (optional) receives the codec counters. Raises ReadError / SchemaError."""
-        tree = read_tree(data)
-        if file_type is not FileType.IFO:
-            _accept_lf(tree)
-        preamble = tree.head + (tree.text.encode("latin-1") if tree.text is not None else b"") + tree.trail
+        tree = read_tree(_strip_comments(data))
+        # leading blank space is layout; anything else before the first tag is kept
+        preamble = b"" if tree.text is None else tree.head + tree.text.encode("latin-1") + tree.trail
+        # read from the file as written, before the layout is normalized
+        ending = self._ending(tree, file_type)
+        short = file_type is FileType.IFO and any(n.short for n in tree.iter())
+        _normalize_layout(tree, file_type)
         style = detect_float_style(tree)
         ctx = DecodeContext(float_style=style, lenient_shape=file_type is FileType.IFO)
         if stats is not None:
@@ -81,10 +96,8 @@ class DocumentCodec:
         if file_type is FileType.IFO and len(tree.children) == 1 and tree.children[0].name == spec.tag:
             body = tree.children[0]  # the ifo tree is nameless; its single child is <Info>
         root = self._codec.decode(body, spec, ctx)
-        ending = self._ending(tree, file_type)
         if ending is not None:
             root = replace(root, text=ending.decode("latin-1"))
-        short = file_type is FileType.IFO and any(n.short for n in tree.iter() if n.verbatim is None)
         doc = AssetDocument(file_type=file_type, root=root, float_style=style, preamble=preamble, short_close=short)
         return resolve_references(doc, self._registry)
 
@@ -93,7 +106,7 @@ class DocumentCodec:
         if not tree.children:
             return None
         last = tree.children[-1]
-        if last.verbatim is not None or last.tail == DEFAULT_ENDING[file_type]:
+        if last.tail == DEFAULT_ENDING[file_type] or last.tail.replace(CRLF, b""):  # only whole CR LFs are kept
             return None
         return last.tail
 
