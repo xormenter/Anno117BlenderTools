@@ -9,7 +9,7 @@ list `EffectsToSpawn` items: cfgs, `Amount` Min/Max, and `DummyData` that select
 
 | Field | Meaning |
 |---|---|
-| `DummyData/Direction` `Horizontal` | Only dummies whose emit axis (local Anno X) lies level: wall/window dummies. `General` or unset: any dummy. |
+| `DummyData/Direction` `Horizontal` | Only dummies whose emit axis (local Anno X) lies level: wall/window dummies. `General`: any dummy. Unset: only upright dummies (roof flames, ground rubble). |
 | `DummyData/MinDummyHeight` | Only dummies at least this high (Position Y). |
 | `DummyData/ScaleWithDummySize` | Effect scaled by the dummy's extents. |
 | `Amount/ScaleWithObjectSize` | Bigger building means a count closer to `Max`. |

@@ -64,7 +64,7 @@ def test_preview_places_spawns_on_matching_dummies(root: bpy.types.Object) -> No
     settings.show = True
     spawns = apply(bpy.context, root)
     by_item = [[s for s in spawns if s.item == i] for i in range(3)]
-    assert sorted(s.dummy for s in by_item[0]) == sorted([dummy_name(roof), dummy_name(window)])
+    assert [s.dummy for s in by_item[0]] == [dummy_name(roof)]  # no Direction: upright dummies only
     assert [s.dummy for s in by_item[1]] == [dummy_name(window)]
     assert by_item[2] and all(s.dummy is None for s in by_item[2])
     collection = incident_preview.collection_of(root)

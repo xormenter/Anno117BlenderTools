@@ -14,6 +14,7 @@ import random
 from collections.abc import Sequence
 
 from ..game_data.effect_spawn import (
+    DIRECTION_GENERAL,
     DIRECTION_HORIZONTAL,
     SPAWN_DUMMY_AND_FALLBACK,
     SPAWN_FALLBACK_ONLY,
@@ -30,16 +31,26 @@ Footprint = tuple[float, float, float, float]  # min_x, min_z, max_x, max_z in A
 
 
 def candidates(item: EffectSpawn, dummies: Sequence[DummyInfo]) -> tuple[DummyInfo, ...]:
-    """The dummies an item may use: matching name prefix, direction filter and minimum height."""
+    """The dummies an item may use: matching name prefix, direction filter and minimum height.
+
+    ``Horizontal`` takes only level (window) dummies, ``General`` takes any, and no direction takes only upright ones
+    (otherwise roof flames and ground rubble would also land in the windows).
+    """
     if not item.dummy_name:
         return ()
     return tuple(
         d
         for d in dummies
         if d.prefix == item.dummy_name
-        and (item.direction != DIRECTION_HORIZONTAL or d.horizontal)
+        and _direction_ok(item.direction, d.horizontal)
         and (item.min_dummy_height is None or d.height >= item.min_dummy_height)
     )
+
+
+def _direction_ok(direction: str, horizontal: bool) -> bool:
+    if direction == DIRECTION_HORIZONTAL:
+        return horizontal
+    return direction == DIRECTION_GENERAL or not horizontal
 
 
 def size_factor(footprint: Footprint | None) -> float:

@@ -30,14 +30,14 @@ def test_candidates_filter_by_name_direction_and_height() -> None:
     window_fire = EffectSpawn(("a.cfg",), dummy_name="FireDummy", direction="Horizontal")
     riot_window = EffectSpawn(("a.cfg",), dummy_name="RiotDummy", direction="Horizontal", min_dummy_height=0.6)
     general = EffectSpawn(("a.cfg",), dummy_name="RiotDummy", direction="General")
-    assert [d.name for d in candidates(any_fire, DUMMIES)] == ["FireDummy_1", "FireDummy_2", "FireDummy_3"]
+    assert [d.name for d in candidates(any_fire, DUMMIES)] == ["FireDummy_1", "FireDummy_2"]
     assert [d.name for d in candidates(window_fire, DUMMIES)] == ["FireDummy_3"]
     assert [d.name for d in candidates(riot_window, DUMMIES)] == ["RiotDummy_2"]
     assert len(candidates(general, DUMMIES)) == 3
 
 
 def test_amount_is_capped_by_candidates_and_each_dummy_used_once() -> None:
-    item = EffectSpawn(("a.cfg",), amount_min=10, amount_max=15, dummy_name="FireDummy")
+    item = EffectSpawn(("a.cfg",), amount_min=10, amount_max=15, dummy_name="FireDummy", direction="General")
     spawns = plan_spawns(_effect(item), DUMMIES)
     assert sorted(s.dummy or "" for s in spawns) == ["FireDummy_1", "FireDummy_2", "FireDummy_3"]
 
@@ -62,6 +62,7 @@ def test_scale_with_object_size_and_dummy_size() -> None:
         amount_max=3,
         scale_with_object_size=True,
         dummy_name="FireDummy",
+        direction="General",
         scale_with_dummy_size=True,
     )
     small = plan_spawns(_effect(item), DUMMIES, footprint=(0.0, 0.0, 1.0, 1.0))
@@ -104,4 +105,4 @@ def test_fallback_cells_without_footprint() -> None:
 def test_every_dummy_ignores_amount() -> None:
     item = EffectSpawn(cfgs=("a.cfg",), amount_min=1, amount_max=1, dummy_name="FireDummy")
     spawns = plan_spawns(_effect(item), DUMMIES, every_dummy=True)
-    assert sorted(s.dummy for s in spawns) == ["FireDummy_1", "FireDummy_2", "FireDummy_3"]
+    assert sorted(s.dummy for s in spawns) == ["FireDummy_1", "FireDummy_2"]
