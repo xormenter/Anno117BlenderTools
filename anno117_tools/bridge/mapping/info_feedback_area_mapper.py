@@ -36,8 +36,10 @@ SIZE_PROP = "anno_fa_size"
 ACTIVE_SLOT = 1
 _MATERIALS = (
     ("Anno FeedbackArea Inactive", (0.35, 0.35, 0.35, 0.25)),
-    ("Anno FeedbackArea Active", (1.0, 0.45, 0.05, 1.0)),
+    ("Anno FeedbackArea Active", (1.0, 0.45, 0.05, 0.75)),
 )
+_STYLE_PROP = "anno_fa_style"
+_STYLE_VERSION = 1
 _LINE = re.compile(rb"(<Line>)([01]*)(</Line>)")
 _LINE_INDENT = re.compile(rb"([ \t]*)<Line>")
 _DATA_BODY = re.compile(rb"(<Data>)(.*?)([ \t]*</Data>)", re.S)
@@ -80,10 +82,33 @@ def materials() -> tuple[bpy.types.Material, bpy.types.Material]:
         mat = bpy.data.materials.get(name)
         if mat is None:
             mat = bpy.data.materials.new(name)
-            mat.diffuse_color = color
-            mat.blend_method = "BLEND" if color[3] < 1.0 else "OPAQUE"
+        if mat.get(_STYLE_PROP) != _STYLE_VERSION:
+            _style(mat, color)
         out.append(mat)
     return out[0], out[1]
+
+
+def _style(mat: bpy.types.Material, color: tuple[float, float, float, float]) -> None:
+    """Flat, unlit colour in Solid view and in Material Preview / Rendered (emission, alpha blended)."""
+    mat.diffuse_color = color
+    mat.blend_method = "BLEND"
+    mat.use_backface_culling = False
+    tree = mat.node_tree
+    if tree is None:
+        mat.use_nodes = True
+        tree = mat.node_tree
+    tree.nodes.clear()
+    out = tree.nodes.new("ShaderNodeOutputMaterial")
+    emit = tree.nodes.new("ShaderNodeEmission")
+    clear = tree.nodes.new("ShaderNodeBsdfTransparent")
+    mix = tree.nodes.new("ShaderNodeMixShader")
+    emit.inputs["Color"].default_value = color
+    emit.inputs["Strength"].default_value = 1.0
+    mix.inputs[0].default_value = color[3]  # 0 = transparent, 1 = emission
+    tree.links.new(clear.outputs[0], mix.inputs[1])
+    tree.links.new(emit.outputs[0], mix.inputs[2])
+    tree.links.new(mix.outputs[0], out.inputs["Surface"])
+    mat[_STYLE_PROP] = _STYLE_VERSION
 
 
 def is_grid_object(obj: bpy.types.Object | None) -> bool:
@@ -218,6 +243,7 @@ class InfoFeedbackAreaMapper:
         write_grid(obj, grid)
         obj.show_wire = True
         obj.show_transparent = True
+        obj.show_in_front = True  # drawn over the building, which otherwise hides the cells
         ctx.link(obj)
         obj.parent = parent
         lock_transform(obj)

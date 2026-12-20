@@ -63,7 +63,7 @@ class ANNO_PT_feedback_area(bpy.types.Panel):
                 op.active, op.scope = False, "ALL"
                 op = row.operator("anno.feedback_set_cells", text="Invert")
                 op.scope = "INVERT"
-                box.operator("object.mode_set", text="Done", icon="CHECKMARK").mode = "OBJECT"
+                box.operator("object.mode_set", text="Finish Editing (back to Object Mode)", icon="CHECKMARK").mode = "OBJECT"
             else:
                 box.label(text="Press Edit XZ / Edit AQ to change cells", icon="INFO")
 
