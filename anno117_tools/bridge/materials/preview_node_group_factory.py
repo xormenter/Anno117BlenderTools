@@ -509,10 +509,12 @@ class PreviewNodeGroupFactory:
             hook(alpha_tex, "Alpha Tex")
             grp.inputs["Use Alpha Tex"].default_value = 0.0 if alpha_tex is None else 1.0
         opacity = 1.0
-        for key in ("cOpacity", "cDiffuseOpacity"):
-            value = get_scalar(fields, key)
-            if value is not None:
-                opacity *= float(value)
+        # The game ignores the opacity of solid materials: many that render fine there have cOpacity 0.
+        if blended or slots.family in (PreviewFamily.DECAL, PreviewFamily.WATER):
+            for key in ("cOpacity", "cDiffuseOpacity"):
+                value = get_scalar(fields, key)
+                if value is not None:
+                    opacity *= float(value)
         grp.inputs["Opacity"].default_value = max(0.0, min(1.0, opacity))
         if flag(fields, "GLOW_ENABLED"):
             grp.inputs["Use Glow"].default_value = 1.0

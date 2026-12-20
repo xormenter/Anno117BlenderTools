@@ -207,6 +207,18 @@ def test_night_switch_changes_group_input(ctx: BuildContext) -> None:
         scene.anno_project.night_preview = False
 
 
+@pytest.mark.parametrize(("blended", "expected"), [(False, 1.0), (True, 0.0)])
+def test_opacity_only_applies_to_alpha_blended_materials(ctx: BuildContext, blended: bool, expected: float) -> None:
+    element = _element()
+    extra = (FieldValue("ALPHA_BLEND_ENABLED", blended), FieldValue("cOpacity", 0.0))
+    element = dataclasses.replace(
+        element, fields=element.fields + extra, order=element.order + ("ALPHA_BLEND_ENABLED", "cOpacity")
+    )
+    mat = MaterialBuilder().build(element, ctx, None)
+    PreviewUpdater().refresh(mat)
+    assert _group_node(mat).inputs["Opacity"].default_value == expected
+
+
 def test_field_change_rebuilds_tree(ctx: BuildContext) -> None:
     mat = MaterialBuilder().build(_element(), ctx, None)
     updater = PreviewUpdater()
