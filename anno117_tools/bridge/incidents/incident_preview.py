@@ -12,7 +12,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 from ...core.game_data.incident_effect import IncidentEffect
 from ...core.incidents.placement import plan_spawns
@@ -62,6 +62,7 @@ def build(
     clear(root)
     dummies = ifo_dummies(root)
     by_name = {info.name: obj for obj, info in dummies}
+    upright = {info.name for _obj, info in dummies if not info.horizontal}
     spawns = plan_spawns(effect, [info for _obj, info in dummies], footprint(root), seed, factor, every_dummy)
     if not spawns:
         return spawns
@@ -90,7 +91,10 @@ def build(
             if spawn.dummy is None:
                 x, y, z = spawn.position
                 offset = Vector((x, z, y))
-            obj.matrix_basis = Matrix.LocRotScale(offset, None, Vector((spawn.scale,) * 3))
+            # Upright dummies emit along local X: stand the effect's up axis on it, so a
+            # rubble model sits on the roof instead of lying on its side.
+            rotation = _upright_turn() if spawn.dummy in upright else None
+            obj.matrix_basis = Matrix.LocRotScale(offset, rotation, Vector((spawn.scale,) * 3))
             constraint = obj.constraints.new("CHILD_OF")
             constraint.target = target
             constraint.use_scale_x = constraint.use_scale_y = constraint.use_scale_z = False
@@ -99,6 +103,11 @@ def build(
             log.exception("incident preview spawn of %s failed", spawn.cfg)
     _start_builds(context, root)
     return spawns
+
+
+def _upright_turn() -> Any:
+    """+90 deg about local Y, turning the effect's Z (Anno up) onto the dummy's X."""
+    return Quaternion((0.5**0.5, 0.0, 0.5**0.5, 0.0))
 
 
 def _start_builds(context: Any, root: Any) -> None:
