@@ -12,6 +12,7 @@ nav:
   - Condition state: condition-state.md
   - Feedback data: feedback-format.md
   - Particles: particles.md
+  - Incident effects: incident-effects.md
   - Architecture: architecture.md
   - Contributing: contributing.md
   - Versioning: versioning.md
