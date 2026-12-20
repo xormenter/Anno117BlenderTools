@@ -17,6 +17,7 @@ from .. import kinds
 from ..error_log import report_error
 from ..jobs.job import Job
 from ..jobs.job_runner import start_job
+from ..mapping.instance_display import show_instance
 
 if TYPE_CHECKING:
     from bpy.types import Collection, Context, Object
@@ -133,8 +134,7 @@ class LibraryLinker:
         if collection is None:
             return 0
         for obj in targets:
-            obj.instance_type = "COLLECTION"
-            obj.instance_collection = collection
+            show_instance(obj, collection)
         return len(targets)
 
     # ------------------------------------------------------------------ internals

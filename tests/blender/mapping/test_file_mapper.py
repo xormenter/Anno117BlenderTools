@@ -60,5 +60,7 @@ def test_instance_collection(ctx: BuildContext) -> None:  # noqa: F811
         obj = next(o for o in root.children if o.anno.kind == kinds.FILE)
         assert obj.instance_type == "COLLECTION"
         assert obj.instance_collection is col
+        assert obj.empty_display_size < 0.02
+        assert tuple(obj.scale) == (1.0, 1.0, 1.0)
     finally:
         bpy.data.collections.remove(col)

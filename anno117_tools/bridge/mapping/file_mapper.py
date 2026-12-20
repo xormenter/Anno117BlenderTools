@@ -11,6 +11,7 @@ from ...core.domain.data_path import DataPath
 from ...core.domain.element import Element
 from .. import kinds
 from ..error_log import report_error
+from .instance_display import show_instance
 from .part_mapper import asset_root_of
 from .transform_binding import apply_transform, extract_transform
 
@@ -42,8 +43,7 @@ class FileMapper:
             except Exception:
                 report_error(f"sub-file {path} (uid {element.uid}) failed", logger=log)
         if collection is not None:
-            obj.instance_type = "COLLECTION"
-            obj.instance_collection = collection
+            show_instance(obj, collection)
         else:
             obj.empty_display_type = "CUBE"
             obj.empty_display_size = 0.5

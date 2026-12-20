@@ -145,6 +145,15 @@ def test_strip_preview_state_clears_a_previewed_asset() -> None:
     bpy.data.collections.remove(collection)
 
 
+def test_cache_blend_shows_no_helper_empties(lib_env: LibEnv) -> None:
+    out = cache_blend_path(lib_env.cache_root, LEAF)
+    write_cache_blend(LEAF, lib_env.fs, out, lib_env.settings, previews=False)
+    collection = _load(out)
+    empties = [o for o in collection.all_objects if o.type == "EMPTY" and o.instance_type != "COLLECTION"]
+    assert empties and all(o.hide_viewport for o in empties if o.anno.kind != kinds.FILE)
+    assert not any(o.hide_viewport for o in collection.all_objects if o.type == "MESH")
+
+
 def test_workbench_preview_engine(lib_env: LibEnv) -> None:
     settings = replace(lib_env.settings, preview_engine="WORKBENCH")
     result = write_cache_blend(SOLO, lib_env.fs, cache_blend_path(lib_env.cache_root, SOLO), settings, previews=True)

@@ -72,6 +72,7 @@ def test_unbuilt_known_entry_is_queued_and_placeholders_are_repointed(lib_env: L
     assert cache_blend_path(lib_env.cache_root, LEAF).is_file()
     assert all(o.instance_type == "COLLECTION" and o.instance_collection is not None for o in placeholders)
     assert len({o.instance_collection for o in placeholders}) == 1
+    assert all(o.empty_display_size < 0.02 for o in placeholders)
 
 
 def test_unknown_cfg_gives_none_and_queues_nothing(lib_env: LibEnv) -> None:

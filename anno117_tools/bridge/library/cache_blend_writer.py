@@ -22,6 +22,7 @@ from ...core.vfs.file_source import FileSource, FileStat
 from ...core.vfs.layered_file_system import LayeredFileSystem
 from .. import kinds
 from ..mapping.build_context import SubFileProvider
+from ..mapping.instance_display import show_instance
 from ..services.import_service import ImportService
 from ..services.project_service import ProjectService
 from .library_linker import cache_blend_path
@@ -154,6 +155,7 @@ def write_cache_blend(
         issues.extend(_scene_issues(scene))
         issues.extend(_link_sub_files(collection, sub_files, data_path))
         _strip_preview_state(collection)
+        _hide_helper_empties(collection)
         _mark_asset(collection, data_path, tag_tuple)
         if textures is not None:
             share_images((i for i in bpy.data.images if i.as_pointer() not in before["images"]), textures)
@@ -183,6 +185,13 @@ def _strip_preview_state(collection: Collection) -> None:
             obj.anno.asset.sequence_conditions = 0
         obj.delta_rotation_euler = (0.0, 0.0, 0.0)
         obj.delta_location = (0.0, 0.0, 0.0)
+
+
+def _hide_helper_empties(collection: Collection) -> None:
+    """Instances draw the Empties of their collection: hide all but nested instances and missing-file cubes."""
+    for obj in collection.all_objects:
+        if obj.type == "EMPTY" and obj.instance_type != "COLLECTION" and obj.anno.kind != kinds.FILE:
+            obj.hide_viewport = True
 
 
 def _snapshot() -> dict[str, set[int]]:
@@ -240,8 +249,7 @@ def _link_sub_files(collection: Collection, sub_files: SubFileProvider | None, o
             msg = f"{text} is not available"
             issues.append(Issue(Severity.WARNING, "library.subfile_missing", msg, path=owner.text))
             continue
-        obj.instance_type = "COLLECTION"
-        obj.instance_collection = linked
+        show_instance(obj, linked)
     return issues
 
 
