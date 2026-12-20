@@ -1,25 +1,27 @@
-"""InfoFeedbackAreaMapper: the ifo FeedbackArea (two 0/1 bitmaps, XZ and AQ) as a mesh of quads.
+"""InfoFeedbackAreaMapper: the ifo FeedbackArea (two 0/1 bitmaps, XZ and AQ) as two editable cell grids.
 
-Each ``<XZ>`` / ``<AQ>`` layer has ``AABBMin{X,Z}`` and ``Data`` with ``Line`` rows of ``0``/``1`` characters. A set
-cell becomes one quad of ``CELL_SIZE`` (assumed 0.25 m: the XZ layer of a real building then matches its footprint);
-column = Anno x, row = Anno z. The face attribute ``_anno_layer`` is 0 for XZ and 1 for AQ. Editing = adding or
-deleting faces; the grid size and AABBMin stay as stored. The ``Data`` bytes stay a raw fragment of the layer element
-and only the digits of the ``Line`` rows are rewritten, so the formatting is kept.
+Each ``<XZ>`` / ``<AQ>`` layer has ``AABBMin{X,Z}`` and ``Data`` with ``Line`` rows of ``0``/``1`` characters
+(``core.domain.feedback_grid``). Each layer becomes one mesh with a quad for every cell of its grid, active or not:
+material slot 1 ("active", orange) marks a set cell, slot 0 ("inactive", grey) an unset one. The XZ mesh is the
+element's object; the AQ mesh is its child (kind NONE, so the ownership walk ignores it). Grid placement is kept in
+the custom properties ``anno_fa_layer`` / ``anno_fa_min`` / ``anno_fa_size`` so the grid can be resized.
+
+On export the active faces are mapped back to cells by their centres. An unchanged grid writes only the digits, so
+the formatting is kept; a resized grid rewrites ``AABBMin`` and the ``Data`` rows with the original indentation.
 """
 
 from __future__ import annotations
 
-import math
 import re
 from typing import TYPE_CHECKING
 
 import bpy
 import numpy as np
 
-from ...core.domain.element import Element, RawFragment
+from ...core.domain.element import Element, FieldValue, RawFragment
+from ...core.domain.feedback_grid import CELL_SIZE, FeedbackGrid
 from ...core.validation.issue import Severity
 from .. import kinds
-from .info_colors import color_for
 from .part_mapper import asset_root_of
 from .transform_locks import lock_transform
 
@@ -27,14 +29,23 @@ if TYPE_CHECKING:
     from .build_context import BuildContext
     from .extract_context import ExtractContext
 
-CELL_SIZE = 0.25
 LAYERS: tuple[str, ...] = ("XZ", "AQ")
+LAYER_PROP = "anno_fa_layer"
+MIN_PROP = "anno_fa_min"
+SIZE_PROP = "anno_fa_size"
+ACTIVE_SLOT = 1
+_MATERIALS = (
+    ("Anno FeedbackArea Inactive", (0.35, 0.35, 0.35, 0.25)),
+    ("Anno FeedbackArea Active", (1.0, 0.45, 0.05, 1.0)),
+)
 _LINE = re.compile(rb"(<Line>)([01]*)(</Line>)")
+_LINE_INDENT = re.compile(rb"([ \t]*)<Line>")
+_DATA_BODY = re.compile(rb"(<Data>)(.*?)([ \t]*</Data>)", re.S)
 
 
 def _data_index(layer: Element) -> int | None:
     for i, frag in enumerate(layer.raw):
-        if b"<Data>" in frag.data and _LINE.search(frag.data):
+        if b"<Data>" in frag.data:
             return i
     return None
 
@@ -54,112 +65,199 @@ def _rows(layer: Element) -> list[bytes] | None:
     return [m.group(2) for m in _LINE.finditer(layer.raw[index].data)]
 
 
+def layer_grid(layer: Element) -> FeedbackGrid | None:
+    """The stored grid of a layer element, or None when it has no ``Data``."""
+    rows = _rows(layer)
+    if rows is None:
+        return None
+    return FeedbackGrid.from_lines(*_origin(layer), rows)
+
+
+def materials() -> tuple[bpy.types.Material, bpy.types.Material]:
+    """The shared inactive / active materials (created on first use)."""
+    out = []
+    for name, color in _MATERIALS:
+        mat = bpy.data.materials.get(name)
+        if mat is None:
+            mat = bpy.data.materials.new(name)
+            mat.diffuse_color = color
+            mat.blend_method = "BLEND" if color[3] < 1.0 else "OPAQUE"
+        out.append(mat)
+    return out[0], out[1]
+
+
+def is_grid_object(obj: bpy.types.Object | None) -> bool:
+    """True for an XZ or AQ feedback-area grid mesh."""
+    return obj is not None and obj.type == "MESH" and obj.get(LAYER_PROP) in LAYERS
+
+
+def write_grid(obj: bpy.types.Object, grid: FeedbackGrid) -> None:
+    """Fill the object's mesh with a quad per cell of ``grid`` (local XY = Anno XZ) and store the placement."""
+    verts: list[tuple[float, float, float]] = []
+    faces: list[tuple[int, int, int, int]] = []
+    slots: list[int] = []
+    for r in range(grid.rows):
+        for c in range(grid.cols):
+            x0, y0 = grid.min_x + c * CELL_SIZE, grid.min_z + r * CELL_SIZE
+            b = len(verts)
+            verts += [(x0, y0, 0.0), (x0 + CELL_SIZE, y0, 0.0), (x0 + CELL_SIZE, y0 + CELL_SIZE, 0.0)]
+            verts.append((x0, y0 + CELL_SIZE, 0.0))
+            faces.append((b, b + 1, b + 2, b + 3))
+            slots.append(ACTIVE_SLOT if (r, c) in grid.cells else 0)
+    mesh = obj.data
+    mesh.clear_geometry()
+    mesh.materials.clear()
+    mesh.from_pydata(verts, [], faces)
+    for mat in materials():
+        mesh.materials.append(mat)
+    if slots:
+        mesh.polygons.foreach_set("material_index", np.array(slots, dtype=np.int32))
+    mesh.update()
+    obj[MIN_PROP] = (grid.min_x, grid.min_z)
+    obj[SIZE_PROP] = (grid.cols, grid.rows)
+
+
+def read_grid(obj: bpy.types.Object) -> tuple[FeedbackGrid, int]:
+    """The grid as edited: placement from the properties, active cells from the faces' slots and centres.
+
+    Returns the grid and the number of active faces that fall outside it.
+    """
+    min_x, min_z = (float(v) for v in obj.get(MIN_PROP, (0.0, 0.0)))
+    cols, rows = (int(v) for v in obj.get(SIZE_PROP, (0, 0)))
+    empty = FeedbackGrid(min_x, min_z, cols, rows)
+    cells: set[tuple[int, int]] = set()
+    outside = 0
+    for poly in obj.data.polygons:
+        if poly.material_index != ACTIVE_SLOT:
+            continue
+        cell = empty.cell_at(poly.center.x, poly.center.y)
+        if cell is None:
+            outside += 1
+        else:
+            cells.add(cell)
+    return FeedbackGrid(min_x, min_z, cols, rows, frozenset(cells)), outside
+
+
+def aq_child(obj: bpy.types.Object) -> bpy.types.Object | None:
+    """The AQ grid under the XZ (element) object."""
+    for child in obj.children:
+        if child.type == "MESH" and child.get(LAYER_PROP) == "AQ":
+            return child
+    return None
+
+
+def element_object(obj: bpy.types.Object | None) -> bpy.types.Object | None:
+    """The XZ (element) object for either grid object."""
+    if not is_grid_object(obj):
+        return None
+    return obj if obj.get(LAYER_PROP) == "XZ" else obj.parent
+
+
+def _set_origin(layer: Element, grid: FeedbackGrid) -> Element:
+    items = layer.items("AABBMin")
+    if not items:
+        return layer
+    box = items[0].with_field(FieldValue("X", float(grid.min_x))).with_field(FieldValue("Z", float(grid.min_z)))
+    return layer.with_items("AABBMin", (box, *items[1:]))
+
+
+def _rewrite_data(data: bytes, grid: FeedbackGrid, same_shape: bool) -> bytes:
+    lines = [line.encode("ascii") for line in grid.lines()]
+    if same_shape:
+        counter = iter(lines)
+        return _LINE.sub(lambda m: m.group(1) + next(counter) + m.group(3), data)
+    m = _DATA_BODY.search(data)
+    if m is None:
+        return data
+    indent_m = _LINE_INDENT.search(m.group(2))
+    close_indent = re.match(rb"[ \t]*", m.group(3)).group(0)  # type: ignore[union-attr]
+    indent = indent_m.group(1) if indent_m else close_indent + b"  "
+    nl = b"\r\n" if b"\r\n" in data else b"\n"
+    body = nl + b"".join(indent + b"<Line>" + line + b"</Line>" + nl for line in lines)
+    return data[: m.start()] + m.group(1) + body + m.group(3) + data[m.end() :]
+
+
+def _with_layer(layer: Element, grid: FeedbackGrid) -> Element:
+    """``layer`` rewritten for ``grid`` (unchanged when the stored grid is equal)."""
+    index = _data_index(layer)
+    stored = layer_grid(layer)
+    if index is None or stored is None or stored == grid:
+        return layer
+    widths = {len(row) for row in _rows(layer) or []}
+    same_shape = (stored.cols, stored.rows) == (grid.cols, grid.rows) and len(widths) <= 1
+    if (stored.min_x, stored.min_z) != (grid.min_x, grid.min_z):
+        layer = _set_origin(layer, grid)
+    data = _rewrite_data(layer.raw[index].data, grid, same_shape)
+    raw = (*layer.raw[:index], RawFragment(data), *layer.raw[index + 1 :])
+    return Element(
+        spec=layer.spec,
+        uid=layer.uid,
+        fields=layer.fields,
+        lists=layer.lists,
+        raw=raw,
+        order=layer.order,
+        text=layer.text,
+    )
+
+
 class InfoFeedbackAreaMapper:
-    """Quads for the set cells of both layers; everything else is kept on the stored element."""
+    """XZ grid (element object) with the AQ grid as its child; everything else is kept on the stored element."""
 
     kind: str = kinds.IFO_POLYGON
     spec_names: tuple[str, ...] = ("IFO_FeedbackArea",)
     native_fields: frozenset[str] = frozenset({"XZ", "AQ"})
     object_lists: tuple[str, ...] = ()
 
-    def build(self, element: Element, parent: bpy.types.Object, ctx: BuildContext) -> bpy.types.Object:
-        verts: list[tuple[float, float, float]] = []
-        faces: list[tuple[int, int, int, int]] = []
-        layer_of_face: list[int] = []
-        for li, key in enumerate(LAYERS):
-            items = element.items(key)
-            rows = _rows(items[0]) if items else None
-            if not items or rows is None:
-                continue
-            ox, oz = _origin(items[0])
-            for r, row in enumerate(rows):
-                for c, ch in enumerate(row):
-                    if ch != 0x31:
-                        continue
-                    x0, y0 = ox + c * CELL_SIZE, oz + r * CELL_SIZE
-                    b = len(verts)
-                    verts += [(x0, y0, 0.0), (x0 + CELL_SIZE, y0, 0.0), (x0 + CELL_SIZE, y0 + CELL_SIZE, 0.0)]
-                    verts.append((x0, y0 + CELL_SIZE, 0.0))
-                    faces.append((b, b + 1, b + 2, b + 3))
-                    layer_of_face.append(li)
-        mesh = bpy.data.meshes.new(ctx.unique_name("FeedbackArea"))
-        mesh.from_pydata(verts, [], faces)
-        mesh.update()
+    def _grid_object(
+        self, name: str, layer: str, grid: FeedbackGrid, parent: bpy.types.Object, ctx: BuildContext
+    ) -> bpy.types.Object:
+        mesh = bpy.data.meshes.new(ctx.unique_name(name))
         ctx.track(mesh)
-        attr = mesh.attributes.new("_anno_layer", "INT", "FACE")
-        if layer_of_face:
-            attr.data.foreach_set("value", np.array(layer_of_face, dtype=np.int32))
-        obj = bpy.data.objects.new(ctx.unique_name("FeedbackArea"), mesh)
-        obj.display_type = "WIRE"
-        obj.color = color_for(element.spec)
+        obj = bpy.data.objects.new(ctx.unique_name(name), mesh)
+        obj[LAYER_PROP] = layer
+        write_grid(obj, grid)
+        obj.show_wire = True
+        obj.show_transparent = True
         ctx.link(obj)
         obj.parent = parent
         lock_transform(obj)
+        return obj
+
+    def build(self, element: Element, parent: bpy.types.Object, ctx: BuildContext) -> bpy.types.Object:
+        grids: dict[str, FeedbackGrid] = {}
+        for key in LAYERS:
+            items = element.items(key)
+            grid = layer_grid(items[0]) if items else None
+            grids[key] = grid if grid is not None else FeedbackGrid(0.0, 0.0, 0, 0)
+        obj = self._grid_object("FeedbackArea XZ", "XZ", grids["XZ"], parent, ctx)
         obj.anno.kind = self.kind
         ctx.store(element, obj.anno.element)
         obj.matrix_world = asset_root_of(parent).matrix_world
+        if element.items("AQ"):
+            aq = self._grid_object("FeedbackArea AQ", "AQ", grids["AQ"], obj, ctx)
+            aq.matrix_world = obj.matrix_world
+            aq.hide_set(True)
         return obj
 
     def extract(self, obj: bpy.types.Object, ctx: ExtractContext) -> Element:
         element = ctx.load(obj.anno.element)
-        mesh = obj.data
-        rel = asset_root_of(obj).matrix_world.inverted() @ obj.matrix_world
-        attr = mesh.attributes.get("_anno_layer")
-        cells: list[list[tuple[float, float]]] = [[], []]
-        for poly in mesh.polygons:
-            layer = int(attr.data[poly.index].value) if attr is not None else 0
-            if layer not in (0, 1):
-                continue
-            center = rel @ poly.center
-            cells[layer].append((center.x, center.y))
-        for li, key in enumerate(LAYERS):
+        sources = {"XZ": obj, "AQ": aq_child(obj)}
+        for key in LAYERS:
             items = element.items(key)
-            if not items:
+            src = sources[key]
+            if not items or src is None or not is_grid_object(src):
                 continue
-            layer_el = items[0]
-            rows = _rows(layer_el)
-            index = _data_index(layer_el)
-            if rows is None or index is None:
-                continue
-            ox, oz = _origin(layer_el)
-            wanted: set[tuple[int, int]] = set()
-            dropped = 0
-            for cx, cy in cells[li]:
-                col = math.floor((cx - ox) / CELL_SIZE)
-                row = math.floor((cy - oz) / CELL_SIZE)
-                if 0 <= row < len(rows) and 0 <= col < len(rows[row]):
-                    wanted.add((row, col))
-                else:
-                    dropped += 1
-            if dropped:
+            grid, outside = read_grid(src)
+            if outside:
                 ctx.add_issue(
                     Severity.WARNING,
                     "ifo.feedback_area_outside",
-                    f"{obj.name}: {dropped} {key} cells outside the stored grid are not exported",
+                    f"{src.name}: {outside} active {key} cells outside the grid are not exported",
                     uid=element.uid,
                 )
-            stored = {(r, c) for r, row in enumerate(rows) for c, ch in enumerate(row) if ch == 0x31}
-            if wanted == stored:
-                continue
-            counter = iter(range(len(rows)))
-
-            def repl(m: re.Match[bytes], wanted: set[tuple[int, int]] = wanted, counter: object = counter) -> bytes:
-                r = next(counter)  # type: ignore[call-overload]
-                digits = bytes(0x31 if (r, c) in wanted else 0x30 for c in range(len(m.group(2))))
-                return m.group(1) + digits + m.group(3)
-
-            data = _LINE.sub(repl, layer_el.raw[index].data)
-            raw = (*layer_el.raw[:index], RawFragment(data), *layer_el.raw[index + 1 :])
-            new_layer = Element(
-                spec=layer_el.spec,
-                uid=layer_el.uid,
-                fields=layer_el.fields,
-                lists=layer_el.lists,
-                raw=raw,
-                order=layer_el.order,
-                text=layer_el.text,
-            )
-            element = element.with_items(key, (new_layer, *items[1:]))
+            new_layer = _with_layer(items[0], grid)
+            if new_layer is not items[0]:
+                element = element.with_items(key, (new_layer, *items[1:]))
         return element
 
 

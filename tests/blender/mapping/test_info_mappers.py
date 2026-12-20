@@ -6,7 +6,6 @@ import random
 from collections.abc import Iterator
 from pathlib import Path
 
-import bmesh
 import bpy
 import pytest
 
@@ -237,17 +236,30 @@ def test_heightmap_readonly_with_other_content(env: Env) -> None:
 def test_feedback_area_edit(env: Env) -> None:
     codec, doc, group = _build(env)
     fa = _child(group, "IFO_FeedbackArea")
-    assert len(fa.data.polygons) == 4
+    assert len(fa.data.polygons) == 8  # full 4 x 2 grid
+    assert sum(p.material_index == 1 for p in fa.data.polygons) == 3
+    aq = next(c for c in fa.children if c.get("anno_fa_layer") == "AQ")
+    assert len(aq.data.polygons) == 2
     out = _roundtrip(env, codec, doc, group)
     assert compare_bytes(SAMPLE, out).level <= CompareLevel.EQUIVALENT
-    bm = bmesh.new()
-    bm.from_mesh(fa.data)
-    bm.faces.ensure_lookup_table()
-    bmesh.ops.delete(bm, geom=[bm.faces[0]], context="FACES")
-    bm.to_mesh(fa.data)
-    bm.free()
-    out = _roundtrip(env, codec, doc, group)
-    assert b"<Line>0110</Line>" not in out
+    fa.data.polygons[1].material_index = 0
+    aq.data.polygons[0].material_index = 1
+    out = _roundtrip(env, codec, doc, group).replace(b"\r\n", b"\n")
+    assert b"<Line>0010</Line>\n        <Line>0010</Line>" in out
+    assert b"<Line>11</Line>" in out
+
+
+def test_feedback_area_resize(env: Env) -> None:
+    from anno117_tools.bridge.mapping.info_feedback_area_mapper import write_grid
+    from anno117_tools.core.domain.feedback_grid import FeedbackGrid
+
+    codec, doc, group = _build(env)
+    fa = _child(group, "IFO_FeedbackArea")
+    write_grid(fa, FeedbackGrid.from_lines(-1.0, -0.25, ["101", "111", "010"]))
+    out = _roundtrip(env, codec, doc, group).replace(b"\r\n", b"\n")
+    assert b"<X>-1</X>" in out and b"<Z>-0.25</Z>" in out
+    assert b"<Line>101</Line>\n        <Line>111</Line>\n        <Line>010</Line>\n      </Data>" in out
+    assert b"<Line>01</Line>" in out  # AQ untouched
 
 
 @pytest.mark.corpus
