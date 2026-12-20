@@ -212,7 +212,7 @@ def test_opacity_only_applies_to_alpha_blended_materials(ctx: BuildContext, blen
     element = _element()
     extra = (FieldValue("ALPHA_BLEND_ENABLED", blended), FieldValue("cOpacity", 0.0))
     element = dataclasses.replace(
-        element, fields=element.fields + extra, order=element.order + ("ALPHA_BLEND_ENABLED", "cOpacity")
+        element, fields=element.fields + extra, order=(*element.order, "ALPHA_BLEND_ENABLED", "cOpacity")
     )
     mat = MaterialBuilder().build(element, ctx, None)
     PreviewUpdater().refresh(mat)
