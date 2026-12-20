@@ -76,10 +76,12 @@ def plan_spawns(
     footprint: Footprint | None = None,
     seed: int = 1,
     factor: float | None = None,
+    every_dummy: bool = False,
 ) -> tuple[Spawn, ...]:
     """Every spawn of ``effect`` on a model with these dummies. Same inputs and seed give the same result.
 
-    ``factor`` overrides the footprint-based size factor (0..1).
+    ``factor`` overrides the footprint-based size factor (0..1). ``every_dummy`` puts the item on every matching
+    dummy instead of a random Amount of them.
     """
     rng = random.Random(seed)
     scale_factor = size_factor(footprint) if factor is None else max(0.0, min(1.0, factor))
@@ -93,8 +95,12 @@ def plan_spawns(
             not usable and item.fallback_block_size is not None
         )
         if use_dummies and usable:
-            count = min(amount(item, scale_factor, rng), len(usable))
-            for dummy in rng.sample(list(usable), count):
+            chosen = (
+                list(usable)
+                if every_dummy
+                else rng.sample(list(usable), min(amount(item, scale_factor, rng), len(usable)))
+            )
+            for dummy in chosen:
                 scale = max(dummy.extents) / REFERENCE_EXTENT if item.scale_with_dummy_size else 1.0
                 for cfg in _cfgs(item, rng):
                     spawns.append(Spawn(index, cfg, dummy.name, dummy.position, scale))

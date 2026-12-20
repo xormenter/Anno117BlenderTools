@@ -1,6 +1,6 @@
 """Emit direction of every fire/riot/disease ifo dummy: a long arrow for window (Horizontal) dummies, a short stub
-for upright ones, in the dummy's category colour. Effects are emitted along the dummy's local Anno Y, which is the
-Blender local Z of the box Empty (``core/domain/dummy_categories.py`` decides what counts as horizontal)."""
+for upright ones, in the dummy's category colour. Effects are emitted along the dummy's local Anno X, which is also the
+Blender local X of the box Empty (``core/domain/dummy_categories.py`` decides what counts as horizontal)."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def arrow_segments(origin: Point, direction: Point, length: float) -> list[Point
 
 def emit_frame(obj: Any) -> tuple[Point, Point, bool]:
     """World origin, unit emit direction and whether it counts as horizontal (tilt from the world XY plane)."""
-    direction = (obj.matrix_world.to_3x3().normalized() @ Vector((0.0, 0.0, 1.0))).normalized()
+    direction = (obj.matrix_world.to_3x3().normalized() @ Vector((1.0, 0.0, 0.0))).normalized()
     t = obj.matrix_world.translation
     tilt = abs(math.degrees(math.asin(max(-1.0, min(1.0, direction.z)))))
     return (t.x, t.y, t.z), (direction.x, direction.y, direction.z), tilt <= HORIZONTAL_MAX_TILT_DEG

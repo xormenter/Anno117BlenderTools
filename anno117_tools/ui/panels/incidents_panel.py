@@ -98,11 +98,13 @@ class ANNO_PT_incidents(bpy.types.Panel):
                 text=effect.label if effect else f"Unknown effect {settings.effect_guid}",
                 icon="VIEWZOOM",
             )
+            layout.prop(settings, "every_dummy")
             row = layout.row(align=True)
             row.prop(settings, "seed")
             draw_operator(row, "anno.incident_reroll", text="", icon="FILE_REFRESH")
             draw_operator(row, "anno.incident_refresh", text="", icon="RECOVER_LAST")
             row = layout.row(align=True)
+            row.enabled = not settings.every_dummy
             row.prop(settings, "auto_size", toggle=True)
             sub = row.row(align=True)
             sub.enabled = not settings.auto_size

@@ -26,14 +26,15 @@ log = logging.getLogger(__name__)
 
 NO_ASSET_MESSAGE = "Select an Anno asset or create one first"
 NEW_DUMMY_EXTENT = 0.25
-_TIPPED = (math.sqrt(0.5), 0.0, 0.0, math.sqrt(0.5))  # 90 deg about Anno X: local Y (the emit axis) lies level
+_UP = (0.0, 0.0, math.sqrt(0.5), math.sqrt(0.5))  # 90 deg about Anno Z: local X (the emit axis) points up
+_LEVEL = (0.0, 0.0, 0.0, 1.0)  # local X (the emit axis) lies level, local Y up
 # variant -> (prefix, Anno rotation, label, description)
 VARIANTS = {
-    "FIRE": (FIRE, (0.0, 0.0, 0.0, 1.0), "Fire (roof)", "FireDummy pointing up: flames and smoke"),
-    "FIRE_WINDOW": (FIRE, _TIPPED, "Fire (window)", "FireDummy lying level: flames and smoke, plus window fire"),
-    "RIOT": (RIOT, (0.0, 0.0, 0.0, 1.0), "Riot (ground)", "RiotDummy pointing up: rubble, disease planks"),
-    "RIOT_WINDOW": (RIOT, _TIPPED, "Riot (window)", "RiotDummy lying level: window cloths (place it above 0.6)"),
-    "DISEASE": (DISEASE, (0.0, 0.0, 0.0, 1.0), "Disease", "DiseaseDummy: flies and miasma"),
+    "FIRE": (FIRE, _UP, "Fire (roof)", "FireDummy pointing up: flames and smoke"),
+    "FIRE_WINDOW": (FIRE, _LEVEL, "Fire (window)", "FireDummy lying level: flames and smoke, plus window fire"),
+    "RIOT": (RIOT, _UP, "Riot (ground)", "RiotDummy pointing up: rubble, disease planks"),
+    "RIOT_WINDOW": (RIOT, _LEVEL, "Riot (window)", "RiotDummy lying level: window cloths (place it above 0.6)"),
+    "DISEASE": (DISEASE, _UP, "Disease", "DiseaseDummy: flies and miasma"),
 }
 
 

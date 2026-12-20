@@ -16,10 +16,10 @@ DISEASE = "DiseaseDummy"
 INCIDENT_PREFIXES = (FIRE, RIOT, DISEASE)
 
 # Local axis (Anno space, Y up) along which a dummy emits, and how far it may tilt from level to count as horizontal.
-# Measured on 3000 vanilla incident dummies: local Y is either straight up (roof/ground dummies, ~40%) or level
-# (wall/window dummies); local Z is level in ~99% of them, so it cannot be the deciding axis. The split is clean,
-# any limit between ~15 and ~75 degrees gives the same result.
-FACING_AXIS: tuple[float, float, float] = (0.0, 1.0, 0.0)
+# Measured on 3000 vanilla incident dummies: local X is either straight up (roof/ground dummies, ~52%) or level and
+# pointing away from the building (wall/window dummies, whose local Y is then up). The split is clean, any limit
+# between ~15 and ~75 degrees gives the same result.
+FACING_AXIS: tuple[float, float, float] = (1.0, 0.0, 0.0)
 HORIZONTAL_MAX_TILT_DEG = 45.0
 
 _SUFFIX = re.compile(r"_\d+$")

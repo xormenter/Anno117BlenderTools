@@ -39,6 +39,12 @@ class AnnoIncidentPreviewProperties(bpy.types.PropertyGroup):
         default=DEFAULT_EFFECT,
         update=_rebuild,
     )
+    every_dummy: BoolProperty(  # type: ignore[valid-type]
+        name="All Dummies",
+        description="Put each item on every matching dummy. Off: a random Amount of them, as in the game",
+        default=True,
+        update=_rebuild,
+    )
     seed: IntProperty(  # type: ignore[valid-type]
         name="Seed", description="Random seed of the dummy and cfg choice", default=1, update=_rebuild
     )

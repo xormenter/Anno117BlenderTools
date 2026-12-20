@@ -52,7 +52,9 @@ def _ensure_collection(context: Any, root: Any) -> Any:
     return collection
 
 
-def build(context: Any, root: Any, effect: IncidentEffect, seed: int, factor: float | None) -> tuple[Spawn, ...]:
+def build(
+    context: Any, root: Any, effect: IncidentEffect, seed: int, factor: float | None, every_dummy: bool = False
+) -> tuple[Spawn, ...]:
     """Replace the preview of ``root`` with the spawns of ``effect``; returns them. Missing cfgs get placeholders.
 
     Starts a library build for cfgs that are not built yet; its completion rebuilds the preview.
@@ -60,7 +62,7 @@ def build(context: Any, root: Any, effect: IncidentEffect, seed: int, factor: fl
     clear(root)
     dummies = ifo_dummies(root)
     by_name = {info.name: obj for obj, info in dummies}
-    spawns = plan_spawns(effect, [info for _obj, info in dummies], footprint(root), seed, factor)
+    spawns = plan_spawns(effect, [info for _obj, info in dummies], footprint(root), seed, factor, every_dummy)
     if not spawns:
         return spawns
     collection = _ensure_collection(context, root)

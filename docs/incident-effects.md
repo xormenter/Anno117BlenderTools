@@ -9,7 +9,7 @@ list `EffectsToSpawn` items: cfgs, `Amount` Min/Max, and `DummyData` that select
 
 | Field | Meaning |
 |---|---|
-| `DummyData/Direction` `Horizontal` | Only dummies whose emit axis (local Anno Y) lies level: wall/window dummies. `General` or unset: any dummy. |
+| `DummyData/Direction` `Horizontal` | Only dummies whose emit axis (local Anno X) lies level: wall/window dummies. `General` or unset: any dummy. |
 | `DummyData/MinDummyHeight` | Only dummies at least this high (Position Y). |
 | `DummyData/ScaleWithDummySize` | Effect scaled by the dummy's extents. |
 | `Amount/ScaleWithObjectSize` | Bigger building means a count closer to `Max`. |
@@ -19,8 +19,8 @@ list `EffectsToSpawn` items: cfgs, `Amount` Min/Max, and `DummyData` that select
 So fire and window fire use the same `FireDummy`s; window fire only takes the tipped ones. The disease's boarded-up
 windows use `RiotDummy`s.
 
-The emit axis was measured on vanilla dummies: local Y is either straight up (roof/ground dummies) or level (wall
-dummies). The tilt limit (45 degrees) and the amount/size scaling are best guesses, kept as constants in
+The emit axis was measured on vanilla dummies: local X is either straight up (roof/ground dummies) or level and
+pointing away from the wall (window dummies). The tilt limit (45 degrees) and the amount/size scaling are best guesses, kept as constants in
 `core/domain/dummy_categories.py` and `core/incidents/placement.py`.
 
 ## In Blender

@@ -8,8 +8,8 @@ from anno117_tools.core.incidents.dummy_info import DummyInfo
 from anno117_tools.core.incidents.placement import candidates, fallback_cells, plan_spawns
 
 S = math.sqrt(0.5)
-UP = (0.0, 0.0, 0.0, 1.0)
-SIDE = (0.0, 0.0, S, S)
+UP = (0.0, 0.0, S, S)
+SIDE = (0.0, 0.0, 0.0, 1.0)
 
 DUMMIES = (
     DummyInfo("FireDummy_1", (0.0, 2.0, 0.0), UP, (0.25, 0.25, 0.25)),
@@ -99,3 +99,9 @@ def test_dummy_and_fallback_does_both() -> None:
 
 def test_fallback_cells_without_footprint() -> None:
     assert fallback_cells(None, 3) == ((0.0, 0.0),)
+
+
+def test_every_dummy_ignores_amount() -> None:
+    item = EffectSpawn(cfgs=("a.cfg",), amount_min=1, amount_max=1, dummy_name="FireDummy")
+    spawns = plan_spawns(_effect(item), DUMMIES, every_dummy=True)
+    assert sorted(s.dummy for s in spawns) == ["FireDummy_1", "FireDummy_2", "FireDummy_3"]

@@ -31,7 +31,7 @@ def apply(context: Any, root: Any) -> tuple[Spawn, ...]:
         clear(root)
         return ()
     factor = None if settings.auto_size else settings.size_factor
-    return build(context, root, effect, settings.seed, factor)
+    return build(context, root, effect, settings.seed, factor, settings.every_dummy)
 
 
 def schedule_rebuild(root_name: str) -> None:
