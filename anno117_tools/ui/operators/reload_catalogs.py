@@ -9,7 +9,9 @@ import bpy
 
 from ...bridge.catalog_status import CatalogPhase
 from ...bridge.error_log import report_error
-from ..panels.catalog_access import LABELS, catalog_status, reset_catalogs
+from ...bridge.services.project_service import ProjectService
+from ...core.infra.cache_directory import CacheDirectory
+from ..panels.catalog_access import CACHE_SUBDIR, LABELS, catalog_status, reset_catalogs
 
 log = logging.getLogger(__name__)
 
@@ -44,4 +46,30 @@ class ANNO_OT_reload_catalogs(bpy.types.Operator):
         return {"FINISHED"}
 
 
-BPY_CLASSES = (ANNO_OT_reload_catalogs,)
+class ANNO_OT_rebuild_catalog_caches(bpy.types.Operator):
+    bl_idname = "anno.rebuild_catalog_caches"
+    bl_label = "Rebuild Catalog Caches"
+    bl_description = (
+        "Delete the cached asset, incident, sequence and other catalogs and read them again from the game files"
+    )
+    bl_options = {"INTERNAL"}  # noqa: RUF012
+
+    def execute(self, context: Any) -> set[str]:
+        try:
+            folder = CacheDirectory(ProjectService(context).settings.cache_dir).subdir(CACHE_SUBDIR)
+            removed = 0
+            for path in folder.glob("*.json"):
+                path.unlink(missing_ok=True)
+                removed += 1
+            reset_catalogs()
+            for area in context.screen.areas if context.screen else ():
+                area.tag_redraw()
+        except Exception:
+            report_error("catalog cache rebuild failed", logger=log)
+            self.report({"ERROR"}, "Could not rebuild the catalog caches (see log)")
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"Deleted {removed} catalog caches; the catalogs are read again")
+        return {"FINISHED"}
+
+
+BPY_CLASSES = (ANNO_OT_reload_catalogs, ANNO_OT_rebuild_catalog_caches)

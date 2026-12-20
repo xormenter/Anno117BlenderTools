@@ -24,6 +24,7 @@ from ...bridge.timer_registry import add_timer
 from ...core.errors import MissingFileError
 from ...core.game_data.asset_index import AssetIndex
 from ...core.game_data.condition_catalog import ConditionCatalog
+from ...core.game_data.incident_catalog import IncidentCatalog
 from ...core.game_data.sequence_catalog import SequenceCatalog
 from ...core.infra.cache_directory import CacheDirectory
 from ...core.materials.shader_catalog import ShaderCatalog
@@ -44,7 +45,9 @@ LABELS = {
     "conditions": "condition catalog",
     "shaders": "shader catalog",
     "audio": "sound catalog",
+    "incidents": "incident effect catalog",
 }
+CACHE_SUBDIR = "catalog"
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +60,7 @@ class Catalogs:
     conditions: ConditionCatalog
     shaders: ShaderCatalog | None = None
     audio: AssetIndex | None = None
+    incidents: IncidentCatalog | None = None
 
 
 def new_executor() -> Executor:
@@ -73,7 +77,7 @@ def _tasks(game: Path, cache_dir: Path) -> dict[str, Callable[[], Any]]:
     """The loader of each catalog; they get plain paths and never touch ``bpy``."""
 
     def cache(name: str) -> Path:
-        return CacheDirectory(cache_dir).subdir("catalog") / name
+        return CacheDirectory(cache_dir).subdir(CACHE_SUBDIR) / name
 
     def assets() -> AssetIndex:
         xml = game.joinpath(*ASSETS_XML)
@@ -86,6 +90,9 @@ def _tasks(game: Path, cache_dir: Path) -> dict[str, Callable[[], Any]]:
         if not xml.is_file():
             raise MissingFileError("audio_generated.xml not found", path=str(xml))
         return AssetIndex.load_or_build(xml, cache("audio_index.json"))
+
+    def incidents() -> IncidentCatalog:
+        return IncidentCatalog.load_or_build(game.joinpath(*ASSETS_XML), cache("incident_catalog.json"))
 
     def sequences() -> SequenceCatalog:
         return SequenceCatalog.load_or_build(game.joinpath(*DATASETS_XML), cache("sequence_catalog.json"))
@@ -102,7 +109,14 @@ def _tasks(game: Path, cache_dir: Path) -> dict[str, Callable[[], Any]]:
         stamp = f"{folder.stat().st_mtime_ns}"
         return ShaderCatalog.load_or_build(DirectorySource(game, "game"), cache("shader_catalog.json"), stamp)
 
-    return {"conditions": conditions, "sequences": sequences, "shaders": shaders, "assets": assets, "audio": audio}
+    return {
+        "conditions": conditions,
+        "sequences": sequences,
+        "shaders": shaders,
+        "assets": assets,
+        "audio": audio,
+        "incidents": incidents,
+    }
 
 
 def catalogs(context: Context) -> Catalogs:
@@ -117,6 +131,7 @@ def catalogs(context: Context) -> Catalogs:
         values.get("conditions") or ConditionCatalog.fallback(),
         values.get("shaders"),
         values.get("audio"),
+        values.get("incidents"),
     )
 
 

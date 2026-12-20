@@ -70,6 +70,9 @@ class SessionState:
     feedback_results: dict[str, Any] = field(default_factory=dict)  # root uid -> SimResult
     feedback_overlay: dict[str, Any] = field(default_factory=dict)
     dummy_markers: dict[str, Any] = field(default_factory=dict)  # dummy overlay: per-dummy lines and the batch
+    incident_markers: dict[str, Any] = field(default_factory=dict)  # incident dummy overlay: batch and signature
+    incident_pending: list[str] = field(default_factory=list)  # asset root names waiting for a preview rebuild
+    incident_mod: tuple[Any, Any] | None = None  # (key of vanilla catalog + mod files, IncidentCatalog with mod)
     # (assets.xml, cache dir) -> ((size, mtime_ns) of assets.xml, AssetIndex): decoding the cache takes ~200 ms
     asset_indexes: dict[tuple[str, str], tuple[tuple[int, int], Any]] = field(default_factory=dict)
     feedback_unit_cfgs: dict[Any, Any] = field(default_factory=dict)

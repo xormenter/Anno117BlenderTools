@@ -25,6 +25,7 @@ TOGGLE_NAMES: tuple[str, ...] = (
     "show_decal_plane",
     "show_light_range",
     "show_blocker_grid",
+    "show_incident_dummies",
 )
 
 
@@ -38,6 +39,7 @@ class AnnoOverlaySettings(bpy.types.PropertyGroup):
     show_decal_plane: BoolProperty(name="Decal plane", default=True)  # type: ignore[valid-type]
     show_light_range: BoolProperty(name="Light range", default=True)  # type: ignore[valid-type]
     show_blocker_grid: BoolProperty(name="Blocker grid", default=True)  # type: ignore[valid-type]
+    show_incident_dummies: BoolProperty(name="Incident dummy direction", default=True)  # type: ignore[valid-type]
 
 
 def overlay_enabled(scene: Any, name: str) -> bool:
