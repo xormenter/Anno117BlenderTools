@@ -11,6 +11,7 @@ import bpy
 
 from ...core.domain.data_path import DataPath
 from ..error_log import report_error
+from ..mapping.instance_display import show_instance
 from ..services.settings_provider import get_settings
 from .library_linker import LibraryLinker, open_library, show_placeholder
 
@@ -79,8 +80,8 @@ def _uses(obj: bpy.types.Object, library: bpy.types.Library) -> bool:
 
 def _restore_instances(library: bpy.types.Library) -> None:
     for obj in bpy.data.objects:
-        if obj.anno.kind == "FILE" and obj.instance_type == "NONE" and _uses(obj, library):
-            obj.instance_type = "COLLECTION"
+        if obj.anno.kind == "FILE" and _uses(obj, library):
+            show_instance(obj, obj.instance_collection)  # also shrinks the axes of files saved by older versions
 
 
 def _on_load_post(*_args: object) -> None:

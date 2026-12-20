@@ -63,12 +63,17 @@ class ExportService:
         root: Object,
         *,
         target_root: Path | None = None,
+        cfg_file: Path | None = None,
         force_warnings: bool = False,
         block_on_warnings: bool = False,
     ) -> ExportReport:
         """Blocking export. Raises ``ExportBlockedError`` when nothing may be written."""
         job = self.export_job(
-            root, target_root=target_root, force_warnings=force_warnings, block_on_warnings=block_on_warnings
+            root,
+            target_root=target_root,
+            cfg_file=cfg_file,
+            force_warnings=force_warnings,
+            block_on_warnings=block_on_warnings,
         )
         report: ExportReport = run_blocking(job)
         return report
@@ -78,6 +83,7 @@ class ExportService:
         root: Object,
         *,
         target_root: Path | None = None,
+        cfg_file: Path | None = None,
         force_warnings: bool = False,
         block_on_warnings: bool = False,
     ) -> Job:
@@ -85,21 +91,34 @@ class ExportService:
 
         Errors always block. Warnings block only when the caller asks (``block_on_warnings``, the operator option)
         and ``force_warnings`` is False.
+
+        ``cfg_file`` writes the cfg exactly to that file and the ifo / fc next to it with the same stem, instead of
+        under the asset's data path; animation clips still go to their data path in the mod folder.
         """
         return Job(
             f"Export {root.name}",
-            lambda token: self._run(token, root, target_root, force_warnings, block_on_warnings),
+            lambda token: self._run(token, root, target_root, cfg_file, force_warnings, block_on_warnings),
         )
 
     # ------------------------------------------------------------------ phases
 
     def _run(
-        self, token: CancelToken, root: Object, target: Path | None, force_warnings: bool, block_on_warnings: bool
+        self,
+        token: CancelToken,
+        root: Object,
+        target: Path | None,
+        cfg_file: Path | None,
+        force_warnings: bool,
+        block_on_warnings: bool,
     ) -> JobGenerator:
         timings = PhaseTimings()
         yield Progress("extract", 0.0, root.name)
         timings.mark("extract")
-        target_root = self.target_root(target)
+        if cfg_file is not None:
+            self._check_writable(cfg_file)
+            target_root = target if target is not None else (self.project.mod_root or cfg_file.parent)
+        else:
+            target_root = self.target_root(target)
         ctx = ExtractContext(
             registry=self.project.registry(),
             mappers=self.project.mappers(),
@@ -137,7 +156,10 @@ class ExportService:
 
         yield Progress("write", 0.7, f"{len(planned)} files")
         timings.mark("write")
-        written, skipped = self.write_files(planned, target_root)
+        if cfg_file is not None:
+            written, skipped = self._write_at_cfg(planned, asset.data_path, cfg_file)
+        else:
+            written, skipped = self.write_files(planned, target_root)
         timings.mark(None)
         log.info("%s", timings.table(f"export {asset.data_path}"))
         yield Progress("done", 1.0)
@@ -147,12 +169,31 @@ class ExportService:
         chosen = target if target is not None else self.project.mod_root
         if chosen is None:
             raise ExportBlockedError("Set a mod folder first")
-        game = self.project.game_dir
-        if game is not None and is_inside(chosen, game):
-            raise ExportBlockedError(
-                "The game folder is read-only; choose a mod folder outside of it", path=str(chosen)
-            )
+        self._check_writable(chosen)
         return chosen
+
+    def _check_writable(self, path: Path) -> None:
+        game = self.project.game_dir
+        if game is not None and is_inside(path, game):
+            raise ExportBlockedError("The game folder is read-only; choose a mod folder outside of it", path=str(path))
+
+    def _write_at_cfg(
+        self, planned: list[PlannedFile], asset_path: DataPath, cfg_file: Path
+    ) -> tuple[list[DataPath], list[DataPath]]:
+        """Write the asset parts at the chosen cfg file; clips go to the mod folder (skipped when none is set)."""
+        own = {asset_path.text: cfg_file}
+        for suffix in (".ifo", ".fc"):
+            own[asset_path.with_suffix(suffix).text] = cfg_file.with_suffix(suffix)
+        pairs: list[tuple[PlannedFile, Path]] = []
+        mod = self.project.mod_root
+        for item in planned:
+            if item.data_path.text in own:
+                pairs.append((item, own[item.data_path.text]))
+            elif mod is not None:
+                pairs.append((item, destination_of(mod, item.data_path)))
+            else:
+                log.warning("no mod folder; %s not written", item.data_path.text)
+        return self._write_pairs(pairs, cfg_file.parent)
 
     def _report_unwritten(self, asset: ModelAsset, ctx: ExtractContext) -> None:
         """Warn about edited meshes and textures: the asset export never writes them."""
@@ -231,11 +272,16 @@ class ExportService:
     @staticmethod
     def write_files(planned: list[PlannedFile], target_root: Path) -> tuple[list[DataPath], list[DataPath]]:
         """Write changed files through a temp folder in the target root, then ``os.replace`` each into place."""
+        pairs = [(item, destination_of(target_root, item.data_path)) for item in planned]
+        return ExportService._write_pairs(pairs, target_root)
+
+    @staticmethod
+    def _write_pairs(pairs: list[tuple[PlannedFile, Path]], target_root: Path) -> tuple[list[DataPath], list[DataPath]]:
+        """Write each item to its destination, staging through a temp folder in ``target_root``."""
         written: list[DataPath] = []
         skipped: list[DataPath] = []
         changed: list[tuple[PlannedFile, Path]] = []
-        for item in planned:
-            destination = destination_of(target_root, item.data_path)
+        for item, destination in pairs:
             if destination.is_file() and destination.read_bytes() == item.data:
                 skipped.append(item.data_path)
                 _notify(item)

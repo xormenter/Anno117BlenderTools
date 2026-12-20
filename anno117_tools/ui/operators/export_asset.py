@@ -12,9 +12,10 @@ from ...bridge.error_log import report_error
 from ...bridge.jobs.job import CancelToken, Job, Progress
 from ...bridge.jobs.job_runner import start_job
 from ...bridge.particles.particle_editing import unsaved_edits
-from ...bridge.services.export_service import ExportReport, ExportService
+from ...bridge.services.export_service import ExportReport, ExportService, destination_of
 from ...bridge.services.project_service import ProjectService
 from ...bridge.validation.bridge_rules import asset_objects
+from ...core.domain.data_path import DataPath
 from ..menus.menu_item import MenuItem
 from .context_helpers import active_asset, all_assets
 
@@ -59,6 +60,16 @@ class ANNO_OT_export_asset(bpy.types.Operator):
             return False
         return True
 
+    def invoke(self, context: bpy.types.Context, event: bpy.types.Event) -> set[str]:
+        root = active_asset(context)
+        mod = ProjectService(context).mod_root
+        text = str(root.anno.asset.data_path) if root is not None else ""
+        try:
+            where = str(destination_of(mod, DataPath.of(text))) if mod is not None and text else f"{mod} / {text}"
+        except Exception:
+            where = f"{mod} / {text}"
+        return set(context.window_manager.invoke_confirm(self, event, message=f"Write the cfg to: {where}"))
+
     def execute(self, context: bpy.types.Context) -> set[str]:
         try:
             root = active_asset(context)
@@ -83,10 +94,13 @@ class ANNO_OT_export_asset(bpy.types.Operator):
 class ANNO_OT_export_asset_as(bpy.types.Operator):
     bl_idname = "anno.export_asset_as"
     bl_label = "Export Anno Asset As..."
-    bl_description = "Write the active asset to a chosen folder, choosing which parts to write"
+    bl_description = (
+        "Write the active asset's cfg to a chosen file (ifo and fc next to it), choosing which parts to write"
+    )
     bl_options = {"REGISTER", "UNDO"}  # noqa: RUF012
 
-    directory: StringProperty(name="Target Folder", subtype="DIR_PATH")
+    filepath: StringProperty(name="CFG File", subtype="FILE_PATH")
+    filter_glob: StringProperty(default="*.cfg", options={"HIDDEN"})
     export_cfg: BoolProperty(name="Export cfg", default=True)
     export_ifo: BoolProperty(name="Export ifo", default=True)
     export_fc: BoolProperty(name="Export fc", default=True)
@@ -106,9 +120,10 @@ class ANNO_OT_export_asset_as(bpy.types.Operator):
             self.export_cfg = bool(props.export_cfg)
             self.export_ifo = bool(props.export_ifo)
             self.export_fc = bool(props.export_fc)
-        mod = ProjectService(context).mod_root
-        if mod is not None and not self.directory:
-            self.directory = str(mod)
+        if not self.filepath and root is not None:
+            name = Path(str(root.anno.asset.data_path)).name or f"{root.name}.cfg"
+            mod = ProjectService(context).mod_root
+            self.filepath = str((mod / name) if mod is not None else Path(name))
         context.window_manager.fileselect_add(self)
         return {"RUNNING_MODAL"}
 
@@ -116,15 +131,17 @@ class ANNO_OT_export_asset_as(bpy.types.Operator):
         try:
             root = active_asset(context)
             assert root is not None
-            if not self.directory:
-                self.report({"ERROR"}, "Choose a target folder")
+            if not self.filepath:
+                self.report({"ERROR"}, "Choose a cfg file")
                 return {"CANCELLED"}
             props = root.anno.asset
             props.export_cfg = self.export_cfg
             props.export_ifo = self.export_ifo
             props.export_fc = self.export_fc
-            target = Path(bpy.path.abspath(self.directory))
-            job = ExportService(context).export_job(root, target_root=target, block_on_warnings=self.block_on_warnings)
+            cfg_file = Path(bpy.path.abspath(self.filepath))
+            if cfg_file.suffix.lower() != ".cfg":
+                cfg_file = cfg_file.with_suffix(".cfg")
+            job = ExportService(context).export_job(root, cfg_file=cfg_file, block_on_warnings=self.block_on_warnings)
             start_job(context, job)
             if job.done:
                 kind, text = _finish_message(job)

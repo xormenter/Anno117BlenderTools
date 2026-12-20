@@ -89,11 +89,12 @@ def test_export_asset_and_validate(root: bpy.types.Object, env: Env) -> None:
 def test_export_asset_as_with_part_toggles(root: bpy.types.Object, tmp_path: Path) -> None:
     target = tmp_path / "out"
     target.mkdir()
-    result = bpy.ops.anno.export_asset_as(directory=str(target), export_ifo=False, export_fc=False)
+    cfg = target / "chosen.cfg"
+    result = bpy.ops.anno.export_asset_as(filepath=str(cfg), export_ifo=False, export_fc=False)
     assert result == {"FINISHED"}
-    out = target / "data" / "base" / "test"
-    assert (out / "asset.cfg").is_file()
-    assert not (out / "asset.ifo").exists()
+    assert cfg.is_file()
+    assert not cfg.with_suffix(".ifo").exists()
+    assert not (target / "data").exists()
     assert not root.anno.asset.export_ifo
 
 
@@ -137,8 +138,10 @@ def test_new_asset_with_groups_and_all_parts_exports(env: Env, tmp_path: Path) -
     target = tmp_path / "fresh"
     target.mkdir()
     select_only(bpy.context, asset)
-    assert bpy.ops.anno.export_asset_as(directory=str(target)) == {"FINISHED"}
-    assert (target / "data" / "base" / "graphics" / "Fresh" / "Fresh.cfg").is_file()
+    assert bpy.ops.anno.export_asset_as(filepath=str(target / "Fresh.cfg")) == {"FINISHED"}
+    assert (target / "Fresh.cfg").is_file()
+    assert (target / "Fresh.ifo").is_file()
+    assert (target / "Fresh.fc").is_file()
 
 
 def test_add_sub_file_makes_placeholder(root: bpy.types.Object, env: Env) -> None:
@@ -163,7 +166,7 @@ def test_make_model_converts_selected_mesh(root: bpy.types.Object, tmp_path: Pat
     assert cube.parent == root
     assert cube.anno.list_key == "Models"
     assert tuple(round(v, 4) for v in cube.matrix_world.translation) == (1.0, 2.0, 3.0)
-    assert bpy.ops.anno.export_asset_as(directory=str(tmp_path)) == {"FINISHED"}
+    assert bpy.ops.anno.export_asset_as(filepath=str(tmp_path / "asset.cfg")) == {"FINISHED"}
     assert any(tmp_path.rglob("*.rdm"))
 
 
