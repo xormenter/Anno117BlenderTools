@@ -19,7 +19,10 @@ colour, plus one to six sprite materials. Code: `core/particles/` (`RdpFile`, `R
 - **Node group `ANNO_RDP_Playback`**: keeps the vertices of the current recording frame and draws each one as a
   quad. View-aligned materials face the 3D viewport (a timer keeps the tiny helper Empty `ANNO_ParticleView` on the
   view, since Geometry Nodes cannot read it) and the active camera in renders; others are turned by the rotation
-  track. Inputs: `Start` (the scene time in seconds where frame 0 plays), `Speed`, `Frame Time`, `Frame Count`
+  track. Geometry Nodes evaluate a mesh once for all collection instances (sub-files, incident previews), so inside
+  a rotated instance this facing is wrong. The materials therefore turn the quads again by displacement, which sees
+  each instance's matrix. This works in Material Preview and Rendered view, not in Solid view.
+  Inputs: `Start` (the scene time in seconds where frame 0 plays), `Speed`, `Frame Time`, `Frame Count`
   and `Loop`.
 - **Positions** are signed 16-bit values: `Center + value / 32767 * Extents`, so every particle starts at the
   emitter.

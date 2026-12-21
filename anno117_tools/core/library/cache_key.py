@@ -22,9 +22,9 @@ def library_epoch(addon_version: str) -> str:
     return f"{int(parts[0])}.{int(parts[1])}"
 
 
-# Version of the generated preview shader trees. Library entries hold built (linked, read-only) materials, so it is
+# Version of the generated preview shader trees and light previews. Library entries hold built (linked, read-only) materials, so it is
 # part of the converter version: raising it rebuilds them once with the new trees.
-PREVIEW_SHADER_VERSION: int = 9
+PREVIEW_SHADER_VERSION: int = 11
 
 CONVERTER_VERSION: str = f"{library_epoch(ADDON_VERSION)}-s{PREVIEW_SHADER_VERSION}"  # a change marks entries stale
 

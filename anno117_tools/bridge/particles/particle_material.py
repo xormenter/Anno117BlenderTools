@@ -9,6 +9,7 @@ channel. Six-way lightmaps are not previewed.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any
 
 import bpy
@@ -17,13 +18,16 @@ import numpy as np
 from ...core.particles.flipbook_grid import SINGLE, Grid, flipbook_grid, strip_grid
 from ...core.particles.rdp_material import RdpMaterial
 from ..materials.image_loader import ImageLoader, is_placeholder
-from .cache_mesh import AGE, AGE_SECONDS, COLOR
-from .playback_nodes import UV_NAME
+from .cache_mesh import AGE, AGE_SECONDS, COLOR, ROTATION, SCALE
+from .playback_nodes import CENTER, CORNER, FACING, UV_NAME
 
 if TYPE_CHECKING:
     from ..mapping.build_context import BuildContext
 
 BOOST_PER_STEP = 0.1  # ColorBoost is HDR in game (0..29); a gentle approximation keeps previews readable
+FACING_REACH = 50.0  # metres a camera-facing corner may move; large sprites (smoke plumes) stay inside it
+VERSION_KEY = "anno117_version"
+VERSION = 2  # of the node tree; also raise PREVIEW_SHADER_VERSION, library entries hold built materials
 GRID_KEY = "anno117_flipbook"  # image custom property caching the detected (columns, rows)
 
 
@@ -113,6 +117,51 @@ def _ramp_color(t: _Tree, texture: Any, ramp: bpy.types.Image) -> Any:
     return lookup.outputs["Color"]
 
 
+def _to_world(t: _Tree, kind: str, source: str, value: Any) -> Any:
+    node = t.node("ShaderNodeVectorTransform", vector_type=kind, convert_from=source, convert_to="WORLD")
+    if isinstance(value, tuple):
+        node.inputs["Vector"].default_value = value
+    else:
+        t.link(value, node.inputs["Vector"])
+    return node.outputs["Vector"]
+
+
+def _vector_math(t: _Tree, operation: str, a: Any, b: Any = None) -> Any:
+    """``b`` is the factor of SCALE, else the second vector."""
+    node = t.node("ShaderNodeVectorMath", operation=operation)
+    t.link(a, node.inputs[0])
+    if b is not None:
+        t.link(b, node.inputs["Scale"] if operation == "SCALE" else node.inputs[1])
+    return node.outputs["Value" if operation == "LENGTH" else "Vector"]
+
+
+def _face_view(t: _Tree, output: Any) -> None:
+    """Turn camera-facing quads to the view in the shader (EEVEE and Cycles; Solid view shows no displacement).
+
+    The node group can only face the quads relative to the particle object. Inside a collection instance that is
+    wrong: all instances share one evaluated mesh, whatever their rotation. The shader sees each instance's own
+    matrix, so it moves every corner to world centre + view right / up x corner."""
+    rotation = t.node("ShaderNodeSeparateXYZ")
+    t.link(t.attribute(ROTATION, "Vector"), rotation.inputs[0])
+    spin = t.node("ShaderNodeVectorRotate", rotation_type="Z_AXIS")
+    corner = _vector_math(t, "MULTIPLY", t.attribute(CORNER, "Vector"), t.attribute(SCALE, "Vector"))
+    t.link(corner, spin.inputs["Vector"])
+    t.link(t.math("MULTIPLY", rotation.outputs["Y"], math.tau), spin.inputs["Angle"])
+    instance_scale = _vector_math(t, "LENGTH", _to_world(t, "VECTOR", "OBJECT", (1.0, 0.0, 0.0)))
+    offset = t.node("ShaderNodeSeparateXYZ")
+    t.link(_vector_math(t, "SCALE", spin.outputs["Vector"], instance_scale), offset.inputs[0])
+    right = _vector_math(t, "SCALE", _to_world(t, "VECTOR", "CAMERA", (1.0, 0.0, 0.0)), offset.outputs["X"])
+    up = _vector_math(t, "SCALE", _to_world(t, "VECTOR", "CAMERA", (0.0, 1.0, 0.0)), offset.outputs["Y"])
+    center = _to_world(t, "POINT", "OBJECT", t.attribute(CENTER, "Vector"))
+    target = _vector_math(t, "ADD", center, _vector_math(t, "ADD", right, up))
+    move = _vector_math(t, "SUBTRACT", target, t.node("ShaderNodeNewGeometry").outputs["Position"])
+    displace = t.node("ShaderNodeVectorDisplacement", space="WORLD")
+    displace.inputs["Midlevel"].default_value = 0.0
+    displace.inputs["Scale"].default_value = 1.0
+    t.link(_vector_math(t, "SCALE", move, t.attribute(FACING)), displace.inputs["Vector"])
+    t.link(displace.outputs[0], output.inputs["Displacement"])
+
+
 def _fill(
     mat: bpy.types.Material, spec: RdpMaterial, image: bpy.types.Image | None, ramp: bpy.types.Image | None = None
 ) -> None:
@@ -154,6 +203,9 @@ def _fill(
         t.link(emission.outputs[0], shader.inputs[2])
     output = t.node("ShaderNodeOutputMaterial")
     t.link(shader.outputs[0], output.inputs["Surface"])
+    _face_view(t, output)
+    mat.displacement_method = "DISPLACEMENT"
+    mat.max_vertex_displacement = FACING_REACH  # EEVEE culls by the bounds grown by this
     if hasattr(mat, "surface_render_method"):
         mat.surface_render_method = "BLENDED"
     mat.use_backface_culling = False
@@ -164,15 +216,19 @@ def particle_material(name: str, spec: RdpMaterial, ctx: BuildContext, grid: Gri
 
     ``grid`` is the flipbook layout the cfg names (``SubImageSize``); without it the texture is scanned."""
     existing = bpy.data.materials.get(name)
-    if existing is not None:
+    if existing is not None and existing.get(VERSION_KEY) == VERSION:
         return existing
-    mat = bpy.data.materials.new(name)
+    if existing is not None and existing.library is None:
+        mat = existing  # from an older version: refill it
+    else:
+        mat = bpy.data.materials.new(name)
+        ctx.track(mat)
     if mat.node_tree is None:  # Blender 5 materials always have a node tree; older ones need use_nodes
         mat.use_nodes = True
-    ctx.track(mat)
     image = ImageLoader(ctx).load(spec.texture, "diffuse") if spec.texture else None
     if image is not None and grid is not None and not is_placeholder(image):
         image[GRID_KEY] = grid
     ramp = ImageLoader(ctx).load(spec.ramp, "diffuse") if spec.ramp and image is not None else None
     _fill(mat, spec, image, ramp)
+    mat[VERSION_KEY] = VERSION
     return mat

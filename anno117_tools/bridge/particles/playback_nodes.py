@@ -3,7 +3,9 @@
 Keeps the cache points of the current recording frame and draws each as a textured quad: camera-facing for
 view-aligned materials (spun by the rotation track), else turned by the rotation track as Euler angles. In the
 viewport the quads take the view's rotation (``view_follower`` keeps an Empty on it), in renders the active
-camera's: parallel to the screen and upright, as game billboards are, whatever the eye position.
+camera's: parallel to the screen and upright, as game billboards are, whatever the eye position. That is relative to
+the particle object, so wrong inside a rotated collection instance; the materials correct it (``_face_view``) from the
+attributes ``anno_center``, ``anno_corner`` and ``anno_facing`` stored here.
 Inputs: ``Start`` (scene seconds where frame 0 plays), ``Speed`` (cfg ``TimeScale``), ``Frame Time`` (ms),
 ``Frame Count``, ``Loop``.
 """
@@ -20,7 +22,10 @@ from .view_follower import view_object
 
 GROUP_NAME = "ANNO_RDP_Playback"
 VERSION_KEY = "anno117_version"
-VERSION = 3
+VERSION = 4
+CENTER = "anno_center"  # the particle position, on every corner of its quad
+CORNER = "anno_corner"  # the unscaled quad corner (+-0.5, +-0.5, 0)
+FACING = "anno_facing"  # 1.0 on camera-facing quads, read by the material
 UV_NAME = "UVMap"
 START = "Start"
 SPEED = "Speed"
@@ -132,7 +137,24 @@ def _quad(b: _Builder) -> Any:
     uv.inputs["Name"].default_value = UV_NAME
     b.link(grid.outputs["Mesh"], uv.inputs["Geometry"])
     b.link(grid.outputs["UV Map"], uv.inputs["Value"])
-    return uv.outputs["Geometry"]
+    corner = b.node("GeometryNodeStoreNamedAttribute", data_type="FLOAT_VECTOR", domain="POINT")
+    corner.inputs["Name"].default_value = CORNER
+    b.link(uv.outputs["Geometry"], corner.inputs["Geometry"])
+    b.link(b.node("GeometryNodeInputPosition").outputs[0], corner.inputs["Value"])
+    return corner.outputs["Geometry"]
+
+
+def _store_for_material(b: _Builder, points: Any) -> Any:
+    """Keep the centre and the facing flag on the points; realizing copies them to every quad corner."""
+    center = b.node("GeometryNodeStoreNamedAttribute", data_type="FLOAT_VECTOR", domain="POINT")
+    center.inputs["Name"].default_value = CENTER
+    b.link(points, center.inputs["Geometry"])
+    b.link(b.node("GeometryNodeInputPosition").outputs[0], center.inputs["Value"])
+    facing = b.node("GeometryNodeStoreNamedAttribute", data_type="FLOAT", domain="POINT")
+    facing.inputs["Name"].default_value = FACING
+    b.link(center.outputs["Geometry"], facing.inputs["Geometry"])
+    b.link(b.attribute(BILLBOARD, "BOOLEAN"), facing.inputs["Value"])
+    return facing.outputs["Geometry"]
 
 
 def _build(tree: bpy.types.NodeTree, view: bpy.types.Object) -> None:
@@ -149,7 +171,7 @@ def _build(tree: bpy.types.NodeTree, view: bpy.types.Object) -> None:
     b.link(group_in.outputs["Geometry"], keep.inputs["Geometry"])
     b.link(off, keep.inputs["Selection"])
     instances = b.node("GeometryNodeInstanceOnPoints")
-    b.link(keep.outputs["Geometry"], instances.inputs["Points"])
+    b.link(_store_for_material(b, keep.outputs["Geometry"]), instances.inputs["Points"])
     b.link(_quad(b), instances.inputs["Instance"])
     b.link(_rotation(b, view), instances.inputs["Rotation"])
     b.link(b.attribute(SCALE, "FLOAT_VECTOR"), instances.inputs["Scale"])
@@ -164,7 +186,7 @@ def _build(tree: bpy.types.NodeTree, view: bpy.types.Object) -> None:
 def playback_group() -> bpy.types.NodeTree:
     """The shared node group, (re)built when missing or from an older version."""
     view = view_object()
-    tree = bpy.data.node_groups.get(GROUP_NAME)
+    tree = bpy.data.node_groups.get((GROUP_NAME, None))  # local: a linked library blend brings its own, read-only
     if tree is not None and tree.bl_idname == "GeometryNodeTree" and tree.get(VERSION_KEY) == VERSION:
         switch = tree.nodes.get(VIEW_SWITCH)
         if switch is not None and switch.inputs["True"].default_value != view:

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import struct
 from dataclasses import replace
+from pathlib import Path
 
 import bpy
+import numpy as np
 import pytest
 from part_helpers import (
     asset_with,
@@ -218,3 +220,39 @@ def test_colour_ramp_recolours_the_green_sprite(fx_ctx: BuildContext, monkeypatc
     assert sources(plain) == 1
     assert sources(fire) == 2
     assert any(n.bl_idname == "ShaderNodeSeparateColor" for n in fire.node_tree.nodes)
+
+
+def test_quads_face_the_camera_inside_a_rotated_instance(fx_ctx: BuildContext, tmp_path: Path) -> None:
+    root, _out = round_trip(asset_with("Particles", PARTICLE), fx_ctx)
+    (preview,) = previews_of(_owner(root))
+    scene = bpy.context.scene
+    source = bpy.data.collections.new("fx_source")
+    source.objects.link(preview)
+    for collection in [c for c in preview.users_collection if c != source]:
+        collection.objects.unlink(preview)
+    instance = bpy.data.objects.new("fx_instance", None)
+    instance.instance_type = "COLLECTION"
+    instance.instance_collection = source
+    instance.rotation_euler = (1.5707963, 0.0, 0.0)  # the shared quads now lie edge-on to the camera
+    for other in scene.objects:  # the startup scene's cube
+        other.hide_render = other != preview
+    scene.collection.objects.link(instance)
+    camera = bpy.data.objects.new("fx_camera", bpy.data.cameras.new("fx_camera"))
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = 2.0
+    x, _y, z = preview.matrix_world.translation
+    camera.location = (x, -z, 10.0)  # above the particle, where the turned instance puts it
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    scene.frame_set(1)  # one live particle, 1 x 1
+    scene.render.engine = "CYCLES"  # needs no GPU
+    scene.cycles.samples = 1
+    scene.render.resolution_x = scene.render.resolution_y = 32
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    scene.render.filepath = str(tmp_path / "quad.exr")
+    bpy.ops.render.render(write_still=True)
+    image = bpy.data.images.load(scene.render.filepath)
+    pixels = np.array(image.pixels[:]).reshape(32, 32, 4)[:, :, 0]  # the white sprite on the dim world
+    rows, columns = np.nonzero(pixels > 0.5)
+    assert len(rows) and 14 <= np.ptp(rows) + 1 <= 18 and 14 <= np.ptp(columns) + 1 <= 18
