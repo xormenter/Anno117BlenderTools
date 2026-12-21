@@ -1,6 +1,6 @@
 """Unlit sprite materials for ``.rdp`` previews.
 
-colour = texture x tick colour (``anno_color``) x object colour (COLOR_TRANSFORM tint), alpha likewise;
+colour = texture x tick colour (``anno_color``) x object tint (``COLOR_KEY``: cfg and COLOR_TRANSFORM), alpha likewise;
 additive materials add their emission, the others blend over by alpha. Flipbook textures (``flipbook_grid``) show
 the cell of the particle's age: spread over its life, or at ``MovieFPS`` when that is set. ``cropUVWH`` then picks
 the atlas region. A colour ramp (``EmissiveRampPath``, else ``AlbedoRampPath``) recolours the sprite by its green
@@ -26,7 +26,8 @@ if TYPE_CHECKING:
 
 BOOST_PER_STEP = 0.1  # ColorBoost is HDR in game (0..29); a gentle approximation keeps previews readable
 VERSION_KEY = "anno117_version"
-VERSION = 3  # of the node tree; also raise PREVIEW_SHADER_VERSION, library entries hold built materials
+VERSION = 4  # of the node tree; also raise PREVIEW_SHADER_VERSION, library entries hold built materials
+COLOR_KEY = "anno117_particle_color"  # object property: the preview's RGBA tint
 GRID_KEY = "anno117_flipbook"  # image custom property caching the detected (columns, rows)
 
 
@@ -167,9 +168,9 @@ def _fill(
     mat.node_tree.nodes.clear()
     t = _Tree(mat)
     uv = t.node("ShaderNodeUVMap", uv_map=UV_NAME).outputs["UV"]
-    info = t.node("ShaderNodeObjectInfo")
-    color = t.multiply_color(t.attribute(COLOR, "Color"), info.outputs["Color"])
-    alpha = t.math("MULTIPLY", t.attribute(COLOR, "Alpha"), info.outputs["Alpha"])
+    tint = t.node("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name=f'["{COLOR_KEY}"]')
+    color = t.multiply_color(t.attribute(COLOR, "Color"), tint.outputs["Color"])
+    alpha = t.math("MULTIPLY", t.attribute(COLOR, "Alpha"), tint.outputs["Alpha"])
     if image is not None:
         grid = image_grid(image)
         if grid != SINGLE:

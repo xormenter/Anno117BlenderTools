@@ -20,7 +20,7 @@ from ...core.particles.flipbook_grid import Grid
 from ...core.particles.rdp_file import RdpFile
 from ...core.validation.issue import Severity
 from .cache_mesh import FRAME_COUNT_KEY, FRAME_TIME_KEY, LOOPED_KEY, build_cache_mesh, find_cache_mesh
-from .particle_material import particle_material
+from .particle_material import COLOR_KEY, particle_material
 from .playback_nodes import FRAME_COUNT, FRAME_TIME, LOOP, SPEED, START, playback_group
 
 if TYPE_CHECKING:
@@ -107,7 +107,7 @@ def build_preview(
     for slot, material in zip(preview.material_slots, mesh.materials, strict=True):
         slot.link = "OBJECT"  # the quads built by the node group carry no material list; object slots apply
         slot.material = material
-    preview.color = _tinted(owner, preview)
+    _set_color(preview, _tinted(owner, preview))
     return preview
 
 
@@ -136,8 +136,16 @@ def _tinted(owner: Any, preview: Any) -> tuple[float, ...]:
     return tuple(float(a) * float(b) for a, b in zip(owner.color, tint, strict=True))
 
 
+def _set_color(preview: Any, color: tuple[float, ...]) -> None:
+    """The material reads the property: inside a collection instance the object colour is the instancer's.
+    The object colour is for Solid view."""
+    preview[COLOR_KEY] = color
+    preview.color = color
+
+
 def sync_color(owner: Any) -> None:
     for preview in previews_of(owner):
         wanted = _tinted(owner, preview)
-        if any(abs(a - b) > 1e-6 for a, b in zip(preview.color, wanted, strict=True)):
-            preview.color = wanted
+        current = preview.get(COLOR_KEY)
+        if current is None or any(abs(a - b) > 1e-6 for a, b in zip(current, wanted, strict=True)):
+            _set_color(preview, wanted)

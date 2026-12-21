@@ -25,6 +25,7 @@ from anno117_tools.bridge.particles.particle_preview import (
     restart,
     sync_color,
 )
+from anno117_tools.bridge.particles.particle_material import COLOR_KEY
 from anno117_tools.bridge.particles.playback_nodes import LOOP, SPEED, START, VIEW_SWITCH
 from anno117_tools.bridge.particles.view_follower import VIEW_NAME
 from anno117_tools.core.domain.element import ChildList, Element, FieldValue
@@ -174,6 +175,8 @@ def test_visibility_sequence_and_tint_follow_the_owner(fx_ctx: BuildContext) -> 
     owner.color = (1.0, 0.0, 0.0, 0.5)  # a COLOR_TRANSFORM tint reaches the sprites through Object Info
     sync_color(owner)
     assert tuple(preview.color) == (1.0, 0.0, 0.0, 0.5)
+    # the material reads the property, which unlike the object colour survives collection instancing
+    assert tuple(preview[COLOR_KEY]) == (1.0, 0.0, 0.0, 0.5)
 
 
 def test_cfg_speed_and_tint_apply(fx_ctx: BuildContext) -> None:

@@ -24,7 +24,7 @@ def library_epoch(addon_version: str) -> str:
 
 # Version of the generated preview shader trees and light previews. Library entries hold built (linked, read-only)
 # materials and lights, so it is part of the converter version: raising it rebuilds them once.
-PREVIEW_SHADER_VERSION: int = 12
+PREVIEW_SHADER_VERSION: int = 13
 
 CONVERTER_VERSION: str = f"{library_epoch(ADDON_VERSION)}-s{PREVIEW_SHADER_VERSION}"  # a change marks entries stale
 
