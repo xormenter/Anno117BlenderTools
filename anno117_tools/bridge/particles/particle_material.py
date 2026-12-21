@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 BOOST_PER_STEP = 0.1  # ColorBoost is HDR in game (0..29); a gentle approximation keeps previews readable
 VERSION_KEY = "anno117_version"
-VERSION = 5  # of the node tree; also raise PREVIEW_SHADER_VERSION, library entries hold built materials
+VERSION = 6  # of the node tree; also raise PREVIEW_SHADER_VERSION, library entries hold built materials
 COLOR_KEY = "anno117_particle_color"  # object property: the preview's RGBA tint
 GRID_KEY = "anno117_flipbook"  # image custom property caching the detected (columns, rows)
 

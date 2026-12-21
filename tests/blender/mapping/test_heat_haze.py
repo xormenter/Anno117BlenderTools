@@ -11,7 +11,15 @@ from part_helpers import ctx  # noqa: F401
 
 from anno117_tools.bridge.mapping.build_context import BuildContext
 from anno117_tools.bridge.materials.image_loader import ImageLoader
-from anno117_tools.bridge.particles.heat_haze import HAZE_KEY, REFRACT, SHIMMER, shows_haze, sync_haze
+from anno117_tools.bridge.particles.heat_haze import (
+    HAZE_KEY,
+    REFRACT,
+    SHIMMER,
+    THICKNESS_KEY,
+    can_refract,
+    shows_haze,
+    sync_haze,
+)
 from anno117_tools.bridge.particles.particle_material import particle_material
 from anno117_tools.core.particles.rdp_material import RdpMaterial
 
@@ -19,11 +27,13 @@ from anno117_tools.core.particles.rdp_material import RdpMaterial
 @pytest.fixture
 def scene() -> Iterator[bpy.types.Scene]:
     scene = bpy.context.scene
-    before = scene.render.engine, scene.eevee.use_raytracing
+    options = scene.eevee.ray_tracing_options
+    before = scene.render.engine, scene.eevee.use_raytracing, options.screen_trace_thickness
     scene.render.engine = "BLENDER_EEVEE"
     scene.eevee.use_raytracing = False
+    options.screen_trace_thickness = 1.0
     yield scene
-    scene.render.engine, scene.eevee.use_raytracing = before
+    scene.render.engine, scene.eevee.use_raytracing, options.screen_trace_thickness = before
 
 
 @pytest.fixture
@@ -50,6 +60,24 @@ def test_output_follows_raytracing(haze: bpy.types.Material, scene: bpy.types.Sc
     scene.render.engine = "CYCLES"  # refracts without the switch
     sync_haze()
     assert _state(haze)[0]
+
+
+def test_toggle_sets_up_the_trace_and_restores_it(haze: bpy.types.Material, scene: bpy.types.Scene) -> None:
+    options = scene.eevee.ray_tracing_options
+    options.screen_trace_thickness = 0.1
+    scene.eevee.use_raytracing = True  # by hand: the thin trace would show the environment, so keep the shimmer
+    sync_haze()
+    assert not can_refract(scene) and _state(haze)[1]
+    assert bpy.ops.anno.toggle_heat_haze() == {"FINISHED"}
+    assert options.screen_trace_thickness == pytest.approx(1.0) and _state(haze)[0]
+    assert bpy.ops.anno.toggle_heat_haze() == {"FINISHED"}
+    assert not scene.eevee.use_raytracing and options.screen_trace_thickness == pytest.approx(0.1)
+    assert _state(haze)[1] and THICKNESS_KEY not in scene
+
+
+def test_haze_casts_no_shadow(haze: bpy.types.Material) -> None:
+    paths = [n for n in haze.node_tree.nodes if n.bl_idname == "ShaderNodeLightPath"]
+    assert len(paths) == 2 and all(n.outputs["Is Shadow Ray"].is_linked for n in paths)
 
 
 def test_both_outputs_turn_the_quads_and_keep_small_bounds(haze: bpy.types.Material) -> None:

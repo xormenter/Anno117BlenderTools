@@ -8,7 +8,7 @@ from typing import Any
 import bpy
 
 from ...bridge.error_log import report_error
-from ...bridge.particles.heat_haze import shows_haze
+from ...bridge.particles.heat_haze import can_refract, shows_haze
 from ...bridge.particles.particle_editing import is_modified
 from .panel_helpers import draw_operator
 
@@ -49,7 +49,9 @@ class ANNO_PT_particle(bpy.types.Panel):
             if shows_haze(obj):
                 column = layout.column(align=True)
                 column.label(text="Heat Haze")
-                column.prop(context.scene.eevee, "use_raytracing", text="Distort (EEVEE Raytracing)")
+                draw_operator(
+                    column, "anno.toggle_heat_haze", text="Distort (Raytracing)", depress=can_refract(context.scene)
+                )
 
             column = layout.column(align=True)
             column.label(text="Timing")

@@ -33,8 +33,9 @@ colour, plus one to six sprite materials. Code: `core/particles/` (`RdpFile`, `R
   because the quads the node group builds have no material list of their own.
 
 - **Heat haze** (`Refractive 1`, `bridge/particles/heat_haze.py`): the texture's alpha is the bump of a Refraction BSDF,
-  so the picture behind the particle is bent. In EEVEE this needs the scene's *Raytracing* switch (also in the Particle
-  panel); Cycles needs nothing. Without raytracing the material shows a faint shimmer instead, which costs as much as
+  so the picture behind the particle is bent. In EEVEE this needs the scene's *Raytracing* and a *Screen Trace
+  Thickness* of at least 1 m (with the default 0.1 m rays slip past near surfaces and show the environment). The
+  *Distort* button in the Particle panel sets both; Cycles needs nothing. Otherwise the material shows a faint shimmer instead, which costs as much as
   any other sprite. A timer switches between the two outputs. Limits in EEVEE: blended surfaces (smoke, fire) behind
   the haze vanish inside it, and overlapping haze particles do not add up. The strength is matched by eye.
 

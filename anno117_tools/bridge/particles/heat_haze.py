@@ -2,8 +2,8 @@
 
 The texture's alpha holds the shapes; its colour is a meaningless white. The material has two outputs. ``REFRACT``
 uses that alpha as the bump of a Refraction BSDF; EEVEE needs the scene's raytracing for it (without, it renders
-grey). ``SHIMMER`` is the cheap stand-in: the same sprite, blended and barely visible. Only the active output is
-compiled, so the other one costs nothing. A timer follows the scene's raytracing switch.
+the environment instead). ``SHIMMER`` is the cheap stand-in: the same sprite, blended and barely visible.
+Only the active output is compiled, so the other one costs nothing. A timer follows the scene's raytracing settings.
 """
 
 from __future__ import annotations
@@ -20,7 +20,9 @@ log = logging.getLogger(__name__)
 HAZE_KEY = "anno117_heat_haze"  # material property: marks the materials to switch
 REFRACT = "Heat Haze Refraction"
 SHIMMER = "Heat Haze Shimmer"
-INTERVAL = 0.5  # seconds between looks at the raytracing switch
+THICKNESS_KEY = "anno117_trace_thickness"  # scene property: the user's trace thickness while distortion is on
+MIN_THICKNESS = 1.0  # metres; with EEVEE's 0.1 the rays slip past near surfaces and show the environment
+INTERVAL = 0.5  # seconds between looks at the raytracing settings
 BUMP_DISTANCE = 0.0015  # metres; matched by eye
 IOR = 1.1
 CUTOFF = 0.004  # alpha below this is a hole, so an empty part of a quad hides no haze behind it
@@ -47,8 +49,10 @@ def fill_haze(t: Any, color: Any, alpha: Any) -> tuple[Any, Any]:
 
 
 def _output(t: Any, name: str, factor: Any, surface: Any) -> Any:
+    # haze casts no shadow: a shadow ray finds a transparent quad
+    lit = t.math("SUBTRACT", 1.0, t.node("ShaderNodeLightPath").outputs["Is Shadow Ray"])
     mix = t.node("ShaderNodeMixShader")
-    t.link(factor, mix.inputs["Fac"])
+    t.link(t.math("MULTIPLY", factor, lit), mix.inputs["Fac"])
     t.link(t.node("ShaderNodeBsdfTransparent").outputs[0], mix.inputs[1])
     t.link(surface.outputs[0], mix.inputs[2])
     output = t.node("ShaderNodeOutputMaterial", name=name)
@@ -59,7 +63,27 @@ def _output(t: Any, name: str, factor: Any, surface: Any) -> Any:
 def can_refract(scene: Any) -> bool:
     if scene is None:
         return False
-    return scene.render.engine == "CYCLES" or bool(scene.eevee.use_raytracing)
+    if scene.render.engine == "CYCLES":
+        return True
+    eevee = scene.eevee
+    return bool(eevee.use_raytracing) and eevee.ray_tracing_options.screen_trace_thickness >= MIN_THICKNESS - 1e-4
+
+
+def set_distortion(scene: Any, on: bool) -> None:
+    """Set EEVEE up for the distortion, or switch raytracing off and give back the user's trace thickness."""
+    eevee = scene.eevee
+    options = eevee.ray_tracing_options
+    if on:
+        eevee.use_raytracing = True
+        if options.screen_trace_thickness < MIN_THICKNESS:
+            scene[THICKNESS_KEY] = options.screen_trace_thickness
+            options.screen_trace_thickness = MIN_THICKNESS
+    else:
+        eevee.use_raytracing = False
+        if THICKNESS_KEY in scene:
+            options.screen_trace_thickness = scene[THICKNESS_KEY]
+            del scene[THICKNESS_KEY]
+    sync_haze()
 
 
 def sync_material(mat: bpy.types.Material) -> bool:
