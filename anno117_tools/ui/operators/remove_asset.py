@@ -9,6 +9,7 @@ import bpy
 
 from ...bridge.error_log import report_error
 from ...bridge.feedback import actor_builder
+from ...bridge.incidents import incident_preview
 from ..panels.panel_helpers import find_asset_root
 
 log = logging.getLogger(__name__)
@@ -70,7 +71,7 @@ class ANNO_OT_remove_asset(bpy.types.Operator):
     bl_label = "Remove Asset"
     bl_description = (
         "Delete the whole asset: all its objects (info, feedback, particles, dummies, models), the feedback preview "
-        "actors, its collection and every mesh, material, image and action nothing else uses"
+        "actors and incident preview, its collection and every mesh, material, image and action nothing else uses"
     )
     bl_options = {"REGISTER", "UNDO"}  # noqa: RUF012
 
@@ -89,6 +90,7 @@ class ANNO_OT_remove_asset(bpy.types.Operator):
             name = root.name
             collections = list(root.users_collection)
             actor_builder.clear(root)  # the preview actors live in a separate collection
+            incident_preview.clear(root)  # so does the incident preview
             objects = _descendants(root)
             data = _owned_data(objects)
             bpy.data.batch_remove(objects)
