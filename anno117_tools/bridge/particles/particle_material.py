@@ -25,9 +25,8 @@ if TYPE_CHECKING:
     from ..mapping.build_context import BuildContext
 
 BOOST_PER_STEP = 0.1  # ColorBoost is HDR in game (0..29); a gentle approximation keeps previews readable
-FACING_REACH = 50.0  # metres a camera-facing corner may move; large sprites (smoke plumes) stay inside it
 VERSION_KEY = "anno117_version"
-VERSION = 2  # of the node tree; also raise PREVIEW_SHADER_VERSION, library entries hold built materials
+VERSION = 3  # of the node tree; also raise PREVIEW_SHADER_VERSION, library entries hold built materials
 GRID_KEY = "anno117_flipbook"  # image custom property caching the detected (columns, rows)
 
 
@@ -205,7 +204,9 @@ def _fill(
     t.link(shader.outputs[0], output.inputs["Surface"])
     _face_view(t, output)
     mat.displacement_method = "DISPLACEMENT"
-    mat.max_vertex_displacement = FACING_REACH  # EEVEE culls by the bounds grown by this
+    # EEVEE grows the culling bounds by this, and large blended bounds are very slow (50 m: 20x the frame time). The
+    # bounds already hold every particle centre, so without it a sprite can at most vanish early at the view's edge.
+    mat.max_vertex_displacement = 0.0
     if hasattr(mat, "surface_render_method"):
         mat.surface_render_method = "BLENDED"
     mat.use_backface_culling = False

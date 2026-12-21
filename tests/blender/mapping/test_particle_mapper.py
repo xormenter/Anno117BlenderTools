@@ -217,6 +217,7 @@ def test_colour_ramp_recolours_the_green_sprite(fx_ctx: BuildContext, monkeypatc
 
     plain = particle_material("plain", RdpMaterial(texture="s.psd"), fx_ctx)
     fire = particle_material("fire", RdpMaterial(texture="s.psd", ramp="r.psd"), fx_ctx)
+    assert plain.max_vertex_displacement == 0.0  # a large reach makes EEVEE crawl
     assert sources(plain) == 1
     assert sources(fire) == 2
     assert any(n.bl_idname == "ShaderNodeSeparateColor" for n in fire.node_tree.nodes)
