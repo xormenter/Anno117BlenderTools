@@ -14,6 +14,7 @@ import bpy
 from mathutils import Matrix
 
 from ...bridge import kinds
+from ...bridge.mapping.light_color import refresh_light
 from ..overlays.overlay_settings import overlay_enabled
 
 log = logging.getLogger(__name__)
@@ -103,9 +104,11 @@ class ANNO_GGT_light_range(bpy.types.GizmoGroup):
 
     def _set_range(self, value: float) -> None:
         try:
-            light = bpy.context.active_object.data
+            obj = bpy.context.active_object
+            light = obj.data
             light.use_custom_distance = True
             light.cutoff_distance = max(_MIN_RANGE, float(value))
+            refresh_light(obj)  # the preview energy follows the range
         except Exception:
             log.exception("light gizmo write failed")
 

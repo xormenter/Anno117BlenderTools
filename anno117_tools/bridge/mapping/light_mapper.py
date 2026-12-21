@@ -41,7 +41,7 @@ class LightMapper:
     """Maps Range -> cutoff distance, Phi -> spot size (spots only).
 
     Diffuse stays an element field edited in the sidebar; the light colour is derived from it (or the ColorGraph,
-    see light_color). Intensity is not mapped (its engine meaning is not clear from the schema).
+    see light_color), as are the preview energy and shadows; none of them is read back on export.
     """
 
     kind: str = kinds.LIGHT

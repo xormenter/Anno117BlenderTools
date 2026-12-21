@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bpy
+import pytest
 from part_helpers import (
     asset_with,
     ctx,  # noqa: F401
@@ -14,8 +15,9 @@ from anno117_tools.bridge import kinds
 from anno117_tools.bridge.mapping.asset_mapper import AssetMapper
 from anno117_tools.bridge.mapping.build_context import BuildContext
 from anno117_tools.bridge.mapping.light_color import refresh_light
-from anno117_tools.bridge.properties.field_access import set_vector
+from anno117_tools.bridge.properties.field_access import set_scalar, set_vector
 from anno117_tools.core.domain.element import ChildList, Element, FieldValue
+from anno117_tools.core.schema.field_spec import FieldKind
 
 
 def _light(type_: int) -> Element:
@@ -86,6 +88,48 @@ def test_graph_light_follows_global_preview(ctx: BuildContext) -> None:  # noqa:
     new = AssetMapper().extract_asset(root, extract_ctx(ctx)).graphics.root.items("Config")[0].items("Lights")[0]
     assert new.field("Diffuse") is None
     assert out == asset
+
+
+def test_preview_energy_and_shadows_follow_the_cfg(ctx: BuildContext) -> None:  # noqa: F811
+    """A torch light: tiny range, no shadows (it sits inside its mesh), overbright Diffuse, flicker in the key alpha."""
+    key = Element(
+        spec="LIGHT_ColorKey",
+        uid="k0",
+        fields=(FieldValue("t", 0.0), FieldValue("c", (1.0, 0.75, 0.5, 0.5))),
+        lists=(),
+        order=("t", "c"),
+    )
+    light = item(
+        "LIGHT",
+        "l0",
+        (
+            FieldValue("Type", 0),
+            FieldValue("Name", "torch"),
+            FieldValue("Diffuse", (8.0, 4.0, 2.0, 0.125)),
+            FieldValue("Range", 0.5),
+            FieldValue("CastShadows", 0),
+        ),
+        lists=(ChildList("ColorGraph", (key,)),),
+    )
+    asset = asset_with("Lights", light)
+    root, out = round_trip(asset, ctx)
+    assert out == asset  # energy, colour and shadows are display only
+    obj = next(o for o in root.children if o.anno.kind == kinds.LIGHT)
+    assert tuple(obj.data.color) == pytest.approx((1.0, 0.5, 0.25))
+    assert obj.data.energy == pytest.approx(0.5)
+    assert obj.data.use_shadow is False
+    project = bpy.context.scene.anno_project
+    project.light_preview_mode = "TIME"
+    try:
+        assert tuple(obj.data.color) == pytest.approx((1.0, 0.75, 0.5))
+        assert obj.data.energy == pytest.approx(0.25)
+    finally:
+        project.light_preview_mode = "DEFAULT"
+    set_scalar(obj.anno.element.fields, "CastShadows", FieldKind.BOOL, 1)
+    obj.data.cutoff_distance = 1.0
+    refresh_light(obj)
+    assert obj.data.use_shadow is True
+    assert obj.data.energy == pytest.approx(2.0)
 
 
 def test_spot(ctx: BuildContext) -> None:  # noqa: F811
