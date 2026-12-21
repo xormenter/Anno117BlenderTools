@@ -32,6 +32,12 @@ colour, plus one to six sprite materials. Code: `core/particles/` (`RdpFile`, `R
   particle's age, or from `MovieFPS` when that is set. The materials are linked to the object's material slots,
   because the quads the node group builds have no material list of their own.
 
+- **Heat haze** (`Refractive 1`, `bridge/particles/heat_haze.py`): the texture's alpha is the bump of a Refraction BSDF,
+  so the picture behind the particle is bent. In EEVEE this needs the scene's *Raytracing* switch (also in the Particle
+  panel); Cycles needs nothing. Without raytracing the material shows a faint shimmer instead, which costs as much as
+  any other sprite. A timer switches between the two outputs. Limits in EEVEE: blended surfaces (smoke, fire) behind
+  the haze vanish inside it, and overlapping haze particles do not add up. The strength is matched by eye.
+
 ## How the effect follows the asset
 
 | Game behaviour | Preview |
@@ -48,7 +54,7 @@ colour, plus one to six sprite materials. Code: `core/particles/` (`RdpFile`, `R
 ## Not previewed yet
 
 - Six-way smoke lightmaps.
-- Refraction, `LineType` ribbons, wave and churn particles.
+- `LineType` ribbons, wave and churn particles.
 - Exact `ColorBoost` brightness: the preview uses a gentle approximation.
 - How the rotation bytes encode non-billboard orientation is still unknown.
 - Authoring and baking new `.rdp` files is planned (`17-particles.md` phase 3). Unchanged files are referenced by

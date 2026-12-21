@@ -4,7 +4,7 @@ colour = texture x tick colour (``anno_color``) x object tint (``COLOR_KEY``: cf
 additive materials add their emission, the others blend over by alpha. Flipbook textures (``flipbook_grid``) show
 the cell of the particle's age: spread over its life, or at ``MovieFPS`` when that is set. ``cropUVWH`` then picks
 the atlas region. A colour ramp (``EmissiveRampPath``, else ``AlbedoRampPath``) recolours the sprite by its green
-channel. Six-way lightmaps are not previewed.
+channel. Six-way lightmaps are not previewed. Refractive materials (heat haze) are built by ``heat_haze``.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from ...core.particles.flipbook_grid import SINGLE, Grid, flipbook_grid, strip_g
 from ...core.particles.rdp_material import RdpMaterial
 from ..materials.image_loader import ImageLoader, is_placeholder
 from .cache_mesh import AGE, AGE_SECONDS, COLOR, ROTATION, SCALE
+from .heat_haze import HAZE_KEY, fill_haze, sync_material
 from .playback_nodes import CENTER, CORNER, FACING, UV_NAME
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
 BOOST_PER_STEP = 0.1  # ColorBoost is HDR in game (0..29); a gentle approximation keeps previews readable
 VERSION_KEY = "anno117_version"
-VERSION = 4  # of the node tree; also raise PREVIEW_SHADER_VERSION, library entries hold built materials
+VERSION = 5  # of the node tree; also raise PREVIEW_SHADER_VERSION, library entries hold built materials
 COLOR_KEY = "anno117_particle_color"  # object property: the preview's RGBA tint
 GRID_KEY = "anno117_flipbook"  # image custom property caching the detected (columns, rows)
 
@@ -187,6 +188,14 @@ def _fill(
             sprite = _ramp_color(t, texture, ramp)
         color = t.multiply_color(color, sprite)
         alpha = t.math("MULTIPLY", alpha, texture.outputs["Alpha"])
+    mat.pop(HAZE_KEY, None)
+    if spec.refractive:
+        for output in fill_haze(t, color, alpha):
+            _face_view(t, output)
+        _set_surface(mat)
+        mat[HAZE_KEY] = True
+        sync_material(mat)
+        return
     emission = t.node("ShaderNodeEmission")
     emission.inputs["Strength"].default_value = 1.0 + spec.color_boost * BOOST_PER_STEP
     transparent = t.node("ShaderNodeBsdfTransparent")
@@ -204,6 +213,10 @@ def _fill(
     output = t.node("ShaderNodeOutputMaterial")
     t.link(shader.outputs[0], output.inputs["Surface"])
     _face_view(t, output)
+    _set_surface(mat)
+
+
+def _set_surface(mat: bpy.types.Material) -> None:
     mat.displacement_method = "DISPLACEMENT"
     # EEVEE grows the culling bounds by this, and large blended bounds are very slow (50 m: 20x the frame time). The
     # bounds already hold every particle centre, so without it a sprite can at most vanish early at the view's edge.

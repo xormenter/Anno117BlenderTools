@@ -8,6 +8,7 @@ from typing import Any
 import bpy
 
 from ...bridge.error_log import report_error
+from ...bridge.particles.heat_haze import shows_haze
 from ...bridge.particles.particle_editing import is_modified
 from .panel_helpers import draw_operator
 
@@ -36,7 +37,7 @@ class ANNO_PT_particle(bpy.types.Panel):
             return False
 
     def draw(self, context: bpy.types.Context) -> None:
-        """Source file, unsaved note, Timing, Whole Effect, Texture, one section per material, Save .rdp / Revert."""
+        """Source file, unsaved note, Heat Haze, Timing, Whole Effect, Texture, materials, Save .rdp / Revert."""
         layout = self.layout
         try:
             obj = context.active_object
@@ -44,6 +45,11 @@ class ANNO_PT_particle(bpy.types.Panel):
             layout.label(text=str(edit.source).rsplit("/", 1)[-1], icon="PARTICLES")
             if is_modified(obj, context):
                 layout.label(text="Unsaved: Save .rdp to keep the changes", icon="ERROR")
+
+            if shows_haze(obj):
+                column = layout.column(align=True)
+                column.label(text="Heat Haze")
+                column.prop(context.scene.eevee, "use_raytracing", text="Distort (EEVEE Raytracing)")
 
             column = layout.column(align=True)
             column.label(text="Timing")

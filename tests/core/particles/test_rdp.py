@@ -13,6 +13,8 @@ from anno117_tools.core.particles.emitter_settings import EmitterSettings
 from anno117_tools.core.particles.flipbook_grid import flipbook_grid
 from anno117_tools.core.particles.rdp_codec import read_rdp, write_rdp
 from anno117_tools.core.particles.rdp_file import RdpFile
+from anno117_tools.core.particles.rdp_material import RdpMaterial
+from anno117_tools.core.particles.rdp_node import RdpNode
 from anno117_tools.core.particles.rdp_ticks import RdpTicks
 
 
@@ -133,3 +135,8 @@ def test_emitter_settings_from_the_cfg() -> None:
     settings = EmitterSettings.of(Element(spec="PARTICLE", uid="p", fields=fields))
     assert settings == EmitterSettings(3.0, (1.0, 0.5, 0.0, 0.4), (8, 8))
     assert EmitterSettings.of(Element(spec="PARTICLE", uid="p")) == EmitterSettings()
+
+
+def test_refractive_flag_is_read() -> None:
+    on = RdpNode("Material", children=(RdpNode("Refractive", text="1"),))
+    assert RdpMaterial.of(on).refractive and not RdpMaterial.of(RdpNode("Material")).refractive

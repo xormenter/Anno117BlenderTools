@@ -31,6 +31,7 @@ class RdpMaterial:
     order: int = 0
     movie_fps: float = 0.0
     crop: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0)
+    refractive: bool = False  # bends the picture behind it (heat haze); the sprite itself is not drawn
     ramp: str = ""  # emissive (else albedo) colour ramp; the texture's green channel indexes it
 
     @staticmethod
@@ -43,6 +44,7 @@ class RdpMaterial:
             texture=_text(node, "MovieTexPath") or fallback_texture,
             view_aligned=int(_float(node, "ViewAligned", 1.0)),
             additive=_float(node, "Additive") != 0.0,
+            refractive=_float(node, "Refractive") != 0.0,
             color_boost=_float(node, "ColorBoost"),
             order=int(_float(node, "Order")),
             movie_fps=_float(node, "MovieFPS"),
