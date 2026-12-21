@@ -13,6 +13,7 @@ Its workflows are not properly tested yet, so expect rough edges and report what
 ## Features
 
 - **Import** a whole asset from its `.cfg` (File > Import or drag and drop), or a single `.rdm` mesh or `.rdp` particle effect. Broken sub-files become placeholders and are listed in the validation panel; the rest of the import carries on.
+- **Heat effects** (heat haze particles) bend the picture behind them. **This requires EEVEE raytracing**: select the effect and click **Distort (Raytracing)** in the sidebar (N) > Anno > Element > Particle, which sets raytracing up for the scene. Without it they show only as a faint shimmer; Cycles always distorts.
 - **Edit** in the *Anno* sidebar tabs (*Anno*, *Anno Animation*, *Anno Library*):
   - configs, elements and sub-files of the cfg; materials with Anno material settings
   - dummies, dummy groups, decals, lights, info boxes and info polygons, with viewport handles
