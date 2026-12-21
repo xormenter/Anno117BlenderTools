@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from ..infra.content_hash import hash_bytes
 
 # Must equal blender_manifest.toml and pyproject.toml (enforced by tests); see docs/versioning.md
-ADDON_VERSION: str = "0.12.0"
+ADDON_VERSION: str = "0.13.0"
 
 
 def library_epoch(addon_version: str) -> str:
