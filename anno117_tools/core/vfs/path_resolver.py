@@ -107,6 +107,21 @@ def relative_data_path(file: Path, roots: Sequence[Path]) -> DataPath | None:
     return None
 
 
+def infer_mod_root(file: Path) -> Path | None:
+    """The mod folder `file` belongs to, judged by its location; None when nothing tells.
+
+    The nearest folder above it holding a `modinfo.json`, else the folder above its innermost `data` folder.
+    """
+    parents = file.resolve().parents
+    for folder in parents:
+        if (folder / "modinfo.json").is_file():
+            return folder
+    for folder in parents:
+        if folder.name.lower() == "data":
+            return folder.parent
+    return None
+
+
 def is_inside(path: Path, folder: Path) -> bool:
     """True when `path` is `folder` or lies below it, after resolving both (B4).
 

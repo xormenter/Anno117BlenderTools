@@ -311,3 +311,14 @@ def test_export_mesh_is_in_the_file_export_menu() -> None:
     from anno117_tools.ui.menus.menu_collect import collect_items
 
     assert "anno.export_mesh" in [item.operator for item in collect_items("EXPORT")]
+
+
+def test_import_several_assets_at_once(env: Env) -> None:
+    second = env.cfg_file.with_name("second.cfg")
+    second.write_bytes(env.cfg_file.read_bytes())
+    files = [{"name": env.cfg_file.name}, {"name": second.name}, {"name": "nope.cfg"}]
+    directory = str(env.cfg_file.parent)
+    assert bpy.ops.anno.import_asset(directory=directory, files=files) == {"FINISHED"}
+    roots = [o for o in bpy.data.objects if o.anno.kind == kinds.ASSET]
+    assert len(roots) == 2
+    assert all(o.select_get() for o in roots)

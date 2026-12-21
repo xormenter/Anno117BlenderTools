@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ...core.domain.data_path import DataPath
 from ...core.errors import AnnoError
 from ...core.game_data.asset_index import AssetIndex
 from ...core.game_data.modops_overlay import ModOpsOverlay
@@ -17,6 +18,7 @@ from ...core.schema.schema_registry import SchemaRegistry
 from ...core.validation.issue import Issue, Severity
 from ...core.vfs.directory_source import DirectorySource
 from ...core.vfs.layered_file_system import LayeredFileSystem
+from ...core.vfs.path_resolver import infer_mod_root, is_inside, relative_data_path
 from ..error_log import report_error
 from ..mapping.mapper_registry import MapperRegistry
 from ..session_state import get_session
@@ -51,16 +53,49 @@ class ProjectService:
         return Path(bpy_abspath(text)) if text else None
 
     @property
+    def mod_roots(self) -> list[Path]:
+        """Existing mod folders to read from: the mod folder first, then those that imports came from."""
+        remembered = str(self.context.scene.anno_project.source_roots).splitlines()
+        roots = [r for r in (self.mod_root, *(Path(t) for t in remembered if t)) if r is not None and r.is_dir()]
+        return list(dict.fromkeys(roots))
+
+    def resolve_source(self, file: Path) -> tuple[DataPath, LayeredFileSystem, Path | None]:
+        """The data path of ``file``, a file system that reads it and its mod, and that mod folder if inferred.
+
+        A file outside the mod and game folders brings its own mod folder (see ``infer_mod_root``). Without one
+        it keeps its name and is read from its own folder.
+        """
+        base = self.file_system()
+        known = [*self.mod_roots, *([self.game_dir] if self.game_dir is not None else [])]
+        root = infer_mod_root(file)
+        # a known folder that merely contains the file wins, unless the file's mod says so with a modinfo.json
+        if root is not None and not (root / "modinfo.json").is_file() and any(is_inside(root, k) for k in known):
+            root = None
+        if root is not None and root not in known:
+            relative = relative_data_path(file, [root])
+            if relative is not None:
+                return relative, LayeredFileSystem([DirectorySource(root, "mod"), *base.sources]), root
+        relative = relative_data_path(file, known)
+        if relative is not None:
+            return relative, base, None
+        log.info("%s is outside the mod and game folders; reading it from its own folder", file)
+        return DataPath.of(file.name), LayeredFileSystem([DirectorySource(file.parent, "file"), *base.sources]), None
+
+    def remember_source(self, root: Path) -> None:
+        """Keep reading from ``root``. It does not become the mod folder: the user is asked about that."""
+        project = self.context.scene.anno_project
+        if str(root) not in str(project.source_roots).splitlines():
+            project.source_roots = "\n".join([*str(project.source_roots).splitlines(), str(root)])
+
+    @property
     def game_dir(self) -> Path | None:
         """The configured game folder."""
         return self.settings.game_dir
 
     def file_system(self) -> LayeredFileSystem:
-        """``[mod folder (if set and existing), game folder (if set)]``."""
+        """``[mod folders (see mod_roots), game folder (if set)]``."""
         sources: list[DirectorySource] = []
-        mod = self.mod_root
-        if mod is not None and mod.is_dir():
-            sources.append(DirectorySource(mod, "mod"))
+        sources.extend(DirectorySource(mod, "mod") for mod in self.mod_roots)
         if self.game_dir is not None:
             sources.append(DirectorySource(self.game_dir, "game"))
         return LayeredFileSystem(sources)

@@ -16,9 +16,8 @@ from ...bridge.services.project_service import ProjectService
 from ...core.domain.data_path import DataPath
 from ...core.domain.element import Element
 from ...core.schema.schema_registry import SchemaRegistry
-from ...core.vfs.directory_source import DirectorySource
 from ...core.vfs.layered_file_system import LayeredFileSystem
-from ...core.vfs.path_resolver import relative_data_path
+from .set_mod_folder import offer_mod_folder
 
 if TYPE_CHECKING:
     from bpy.types import Context, Object
@@ -164,14 +163,14 @@ def max_dummy_id(root: Object) -> int:
 
 
 def resolve_file(context: Context, file: Path) -> tuple[DataPath, LayeredFileSystem]:
-    """The data path of ``file`` relative to the mod or game folder, and a file system that can read it (B2)."""
+    """The data path of ``file`` and a file system that can read it (B2); remembers the mod it came from."""
     project = ProjectService(context)
-    base = project.file_system()
-    roots = [r for r in (project.mod_root, project.game_dir) if r is not None]
-    relative = relative_data_path(file, roots)
-    if relative is not None:
-        return relative, base
-    return DataPath.of(file.name), LayeredFileSystem([DirectorySource(file.parent, "file"), *base.sources])
+    data_path, fs, root = project.resolve_source(file)
+    if root is not None:
+        known = project.mod_roots
+        project.remember_source(root)
+        offer_mod_folder(context, known)
+    return data_path, fs
 
 
 def target_asset(context: Context) -> Object | None:

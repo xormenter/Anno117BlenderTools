@@ -23,12 +23,13 @@ from ...core.schema.schema_registry import SchemaRegistry
 from ...core.validation.issue import Issue, Severity
 from ...core.vfs.directory_source import DirectorySource
 from ...core.vfs.layered_file_system import LayeredFileSystem
-from ...core.vfs.path_resolver import lod_paths, model_path_candidates, relative_data_path
+from ...core.vfs.path_resolver import lod_paths, model_path_candidates
 from ..error_log import report_error
 from ..jobs.job import CancelToken, Job, JobGenerator, PhaseTimings, Progress
 from ..jobs.job_runner import run_blocking
 from ..jobs.worker_pool import WorkerPool
 from ..library.library_linker import LibraryLinker, open_library
+from ..library.mod_sub_files import ModSubFiles
 from ..mapping.asset_mapper import AssetMapper
 from ..mapping.build_context import BuildContext
 from .project_service import ProjectService
@@ -47,13 +48,24 @@ class _ImportState:
 
     cfg_file: Path | DataPath
     collection: Collection | None
+    source_root: Path | None = None  # mod folder inferred from the file's location
     ctx: BuildContext | None = None
     pool: WorkerPool | None = None
     token: CancelToken | None = None
-    linker: LibraryLinker | None = None
+    linker: LibraryLinker | ModSubFiles | None = None
+    mod_files: ModSubFiles | None = None  # builds the sub-files that read from a mod
     library_index: LibraryIndex | None = None
     keep_index: bool = False  # a queued build job still needs the index after the import
     issues: list[Issue] = field(default_factory=list)
+    reported: list[Issue] = field(default_factory=list)  # what the run stored in the scene
+
+
+@dataclass(slots=True)
+class BatchResult:
+    """Outcome of a batch import."""
+
+    roots: list[Object] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)  # file names
 
 
 class ImportService:
@@ -85,8 +97,68 @@ class ImportService:
 
     def import_job(self, cfg_file: Path | DataPath, *, collection: Collection | None = None) -> Job:
         """The import as a job. Its result is the ASSET root object."""
-        state = _ImportState(cfg_file, collection)
-        return Job(f"Import {cfg_file.name}", lambda token: self._run(token, state), lambda: self._cleanup(state))
+        return self._job(_ImportState(cfg_file, collection))
+
+    def batch_job(self, cfg_files: list[Path]) -> Job:
+        """Import several cfgs one after another. A failing one does not stop the rest; cancel removes all of them.
+
+        Its result is a ``BatchResult``.
+        """
+        states: list[_ImportState] = []
+        return Job(
+            f"Import {len(cfg_files)} assets",
+            lambda token: self._run_batch(token, cfg_files, states),
+            lambda: self._cleanup_batch(states),
+        )
+
+    def _run_batch(self, token: CancelToken, cfg_files: list[Path], states: list[_ImportState]) -> JobGenerator:
+        result = BatchResult()
+        issues: list[Issue] = []
+        total = len(cfg_files)
+        for number, cfg_file in enumerate(cfg_files):
+            state = _ImportState(cfg_file, None)
+            states.append(state)
+            job = self._job(state)
+            try:
+                while not job.done:
+                    if token.cancelled:
+                        job.cancel()
+                        break
+                    progress = job.step()
+                    if progress is not None:
+                        yield Progress(
+                            progress.phase,
+                            (number + progress.fraction) / total,
+                            f"{number + 1}/{total} {cfg_file.name}",
+                        )
+            finally:
+                if not job.done:  # the batch was closed while this file was running
+                    job.cancel()
+            issues.extend(state.reported)
+            if job.error is None and not job.cancelled:
+                result.roots.append(job.result)
+            else:
+                result.failed.append(cfg_file.name)
+        self.project.store_issues(issues)
+        view_layer = self.context.view_layer
+        assert view_layer is not None
+        for root in result.roots:
+            root.select_set(True)
+        if result.roots:
+            view_layer.objects.active = result.roots[-1]
+        return result
+
+    def _job(self, state: _ImportState) -> Job:
+        return Job(
+            f"Import {state.cfg_file.name}",
+            lambda token: self._run(token, state),
+            lambda: self._cleanup(state),
+        )
+
+    def _cleanup_batch(self, states: list[_ImportState]) -> None:
+        for state in reversed(states):
+            self._cleanup(state)
+            state.ctx = None
 
     # ------------------------------------------------------------------ phases
 
@@ -98,7 +170,8 @@ class ImportService:
         except Exception as exc:
             report_error(f"import of {st.cfg_file} failed", logger=log)
             failure = Issue(Severity.ERROR, "import.failed", str(exc), path=str(st.cfg_file))
-            self.project.store_issues([*st.issues, failure])
+            st.reported = [*st.issues, failure]
+            self.project.store_issues(st.reported)
             raise
         finally:
             if st.pool is not None:
@@ -112,7 +185,7 @@ class ImportService:
     def _phases(self, st: _ImportState, timings: PhaseTimings) -> Any:
         yield Progress("resolve", 0.0, str(st.cfg_file))
         timings.mark("resolve")
-        data_path, fs = self._resolve(st.cfg_file)
+        data_path, fs = self._resolve(st)
         registry = self.project.registry()
         st.pool = WorkerPool(self.project.settings.worker_count)
 
@@ -127,7 +200,7 @@ class ImportService:
 
         yield Progress("ensure-lib", 0.22)
         timings.mark("ensure-lib")
-        yield from self._ensure_lib(st, asset)
+        yield from self._ensure_lib(st, asset, fs)
 
         yield Progress("prefetch", 0.25, f"{len(rdm_paths)} models")
         timings.mark("prefetch")
@@ -159,23 +232,21 @@ class ImportService:
         assert self.context.view_layer is not None
         self.context.view_layer.update()
         self._select(root)
+        if st.source_root is not None:
+            self.project.remember_source(st.source_root)
         if st.linker is not None:
             st.keep_index = st.linker.start_queued_builds(self.context)
-        self.project.store_issues([*st.issues, *ctx.issues])
+        st.reported = [*st.issues, *ctx.issues]
+        self.project.store_issues(st.reported)
         yield Progress("done", 1.0)
         return root
 
-    def _resolve(self, cfg_file: Path | DataPath) -> tuple[DataPath, LayeredFileSystem]:
-        """B2: the data path relative to the mod or game folder; a file outside both keeps its name."""
-        base = self.project.file_system()
-        if isinstance(cfg_file, DataPath):
-            return cfg_file, base
-        roots = [r for r in (self.project.mod_root, self.project.game_dir) if r is not None]
-        relative = relative_data_path(cfg_file, roots)
-        if relative is not None:
-            return relative, base
-        log.info("%s is outside the mod and game folders; reading it from its own folder", cfg_file)
-        return DataPath.of(cfg_file.name), LayeredFileSystem([DirectorySource(cfg_file.parent, "file"), *base.sources])
+    def _resolve(self, st: _ImportState) -> tuple[DataPath, LayeredFileSystem]:
+        """B2: the data path and file system of the file (see ``ProjectService.resolve_source``)."""
+        if isinstance(st.cfg_file, DataPath):
+            return st.cfg_file, self.project.file_system()
+        data_path, fs, st.source_root = self.project.resolve_source(st.cfg_file)
+        return data_path, fs
 
     @staticmethod
     def _wait(future: Future[Any], phase: str, fraction: float) -> Any:
@@ -200,19 +271,26 @@ class ImportService:
                     break
         return list(found)
 
-    def _ensure_lib(self, st: _ImportState, asset: ModelAsset) -> Any:
+    def _ensure_lib(self, st: _ImportState, asset: ModelAsset, fs: LayeredFileSystem) -> Any:
         """Phase ensure-lib: build the sub-files (FILE cfgs) the library does not have yet.
 
         Waits for the build job inside this job. Any failure only leaves the FILE objects as placeholders.
         """
         settings = self.project.settings
         paths = _collect_file_paths(asset.graphics.root)
-        if not self.ensure_library or settings.game_dir is None or not paths:
+        if not self.ensure_library or not paths:
             return
         try:
+            paths = self._add_mod_sub_files(st, fs, paths)
+            if settings.game_dir is None or not paths:
+                return
             index, service = open_library(settings)
             st.library_index = index
-            st.linker = LibraryLinker(settings, index, service)
+            linker = LibraryLinker(settings, index, service)
+            if st.mod_files is None:
+                st.linker = linker
+            else:
+                st.mod_files.library = linker
             index.index_closure(LayeredFileSystem([DirectorySource(settings.game_dir, "game")]), paths)
             known = [p for p in paths if index.get(p) is not None]
             if not known:
@@ -230,6 +308,22 @@ class ImportService:
         except Exception as exc:
             report_error(f"library build for the sub-files of {st.cfg_file} failed", logger=log)
             st.issues.append(Issue(Severity.WARNING, "library.build_failed", str(exc), path=str(st.cfg_file)))
+
+    def _add_mod_sub_files(self, st: _ImportState, fs: LayeredFileSystem, paths: list[DataPath]) -> list[DataPath]:
+        """With mod folders, put ``ModSubFiles`` in front of the library; returns what the library has to build."""
+        mods = [source for source in fs.sources if source.name != "game"]
+        if not mods:
+            return paths
+        files = ModSubFiles(
+            fs,
+            LayeredFileSystem(mods),
+            self.project.settings,
+            self.project.registry(),
+            self.project.mappers(),
+            st.issues,
+        )
+        st.mod_files = st.linker = files
+        return files.scan(paths)
 
     def _prefetch(self, st: _ImportState, paths: list[DataPath], fs: LayeredFileSystem) -> Any:
         """Read and decode every rdm on the pool. A failing one becomes an issue; the mapper shows a placeholder."""
@@ -266,6 +360,9 @@ class ImportService:
             st.pool.shutdown()
         if st.ctx is not None:
             st.ctx.remove_created()
+            st.ctx = None
+        if st.mod_files is not None:
+            st.mod_files.remove_created()
 
 
 def _collect_file_paths(element: Element) -> list[DataPath]:

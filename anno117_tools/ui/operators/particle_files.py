@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 
 def _project_relative(context: bpy.types.Context, file: Path) -> DataPath | None:
     project = ProjectService(context)
-    roots = [r for r in (project.mod_root, project.game_dir) if r is not None]
+    roots = [*project.mod_roots, *([project.game_dir] if project.game_dir is not None else [])]
     return relative_data_path(file, roots)
 
 

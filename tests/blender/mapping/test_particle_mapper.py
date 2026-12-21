@@ -17,6 +17,7 @@ from part_helpers import (
 from anno117_tools.bridge import kinds
 from anno117_tools.bridge.mapping.build_context import BuildContext
 from anno117_tools.bridge.mapping.condition_state import apply_state, show_hidden
+from anno117_tools.bridge.particles.particle_material import COLOR_KEY
 from anno117_tools.bridge.particles.particle_preview import (
     MODIFIER,
     get_input,
@@ -25,7 +26,6 @@ from anno117_tools.bridge.particles.particle_preview import (
     restart,
     sync_color,
 )
-from anno117_tools.bridge.particles.particle_material import COLOR_KEY
 from anno117_tools.bridge.particles.playback_nodes import LOOP, SPEED, START, VIEW_SWITCH
 from anno117_tools.bridge.particles.view_follower import VIEW_NAME
 from anno117_tools.core.domain.element import ChildList, Element, FieldValue

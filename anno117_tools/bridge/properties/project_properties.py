@@ -45,6 +45,8 @@ class AnnoProjectProperties(bpy.types.PropertyGroup):
             name="Time", min=0.0, max=1.0, default=0.0, update=_refresh_lights, description="ColorGraph time t"
         ),
         "mod_root": StringProperty(name="Mod Root", default="", subtype="DIR_PATH"),
+        # mod folders that imported files came from, besides mod_root; one path per line, read but never written
+        "source_roots": StringProperty(name="Source Mods", default=""),
         "night_preview": BoolProperty(name="Night Preview", default=False),
         "player_color": FloatVectorProperty(
             name="Player Color",

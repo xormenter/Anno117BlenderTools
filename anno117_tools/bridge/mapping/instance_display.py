@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .. import kinds
+
 if TYPE_CHECKING:
     from bpy.types import Collection, Object
 
@@ -17,3 +19,10 @@ def show_instance(obj: Object, collection: Collection) -> None:
     obj.instance_collection = collection
     obj.empty_display_type = "PLAIN_AXES"
     obj.empty_display_size = INSTANCE_DISPLAY_SIZE
+
+
+def hide_helper_empties(collection: Collection) -> None:
+    """Instances draw the Empties of their collection: hide all but nested instances and missing-file cubes."""
+    for obj in collection.all_objects:
+        if obj.type == "EMPTY" and obj.instance_type != "COLLECTION" and obj.anno.kind != kinds.FILE:
+            obj.hide_viewport = True

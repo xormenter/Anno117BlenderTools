@@ -87,6 +87,8 @@ class ANNO_PT_project(bpy.types.Panel):
             draw_errors(layout)
             draw_timings(layout)
             layout.prop(context.scene.anno_project, "mod_root", text="Mod Folder")
+            for line in str(context.scene.anno_project.source_roots).splitlines():
+                layout.label(text=f"Also reading: {line}", icon="FILE_FOLDER")
         except Exception:
             report_error("project panel failed to draw", once=True, logger=log)
             layout.label(text="Project panel failed, see the log", icon="ERROR")
